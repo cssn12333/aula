@@ -1,6 +1,6 @@
 <!-- Qingjian (青笺) — Modified & localized derivative of luumlabs/aula (AGPL-3.0-only, §7 attribution & distinct branding). -->
 <p align="center">
-  <img src="docs/media/qingjian-icon.png" width="96" height="96" alt="青笺 Qingjian 图标：青瓷素纸一角微折，朱红方形印章">
+  <img src="docs/media/qingjian-icon.png" width="96" height="96" alt="青笺 Qingjian 图标：宋窑青瓷底色、柔和卷起的暖白棉纸页、磨砂青玉夹层与陶土色书签丝带">
 </p>
 
 <h1 align="center">青笺 · Qingjian</h1>
@@ -22,7 +22,7 @@
 
 ## 本分支在原版 Aula (`v0.2.9`) 基础上的增强
 
-- **青笺 (Qingjian) 独立标识与图标**：依据 [NOTICE.md](NOTICE.md) 第 7 条关于衍生分发版的规定，重新设计了青瓷素笺与朱砂印章应用图标，并使用独立的应用名称与 `%APPDATA%/Qingjian` 数据目录，可与原版 Aula 共存，互不覆盖。
+- **青笺 (Qingjian) 独立标识与图标**：依据 [NOTICE.md](NOTICE.md) 第 7 条关于衍生分发版的规定，重新设计了宋窑青瓷折页与陶土书签应用图标，并使用独立的应用名称与 `%APPDATA%/Qingjian` 数据目录，可与原版 Aula 共存，互不覆盖。
 - **完整简体中文界面（`zh`）**：覆盖主界面、设置、学习模式、模拟考试、日历、右键菜单与原生菜单栏（支持同步原版 `v0.2.9` Windows 私有网络与远程访问提示）。
 - **课程模型来源标签与可点击生成信息卡（`feat/model-colophon`）**：
   - 课程卡片与「你的课程」目录显示生成模型徽章（支持如 `GPT-6.2 Astra + Sol` 多模型协作汇总）。
