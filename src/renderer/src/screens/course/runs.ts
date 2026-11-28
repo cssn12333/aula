@@ -28,6 +28,11 @@ export const useLatestRuns = create<LatestRunsState>((set) => ({
       const updated = v.finishedAt ?? new Date().toISOString()
       const summary: RunSummary = { id: v.id, packId: v.packId, title: v.title, icon: v.icon, hue: v.hue, state: v.state, progress: v.progress, stageLabel: '', updated, mode: v.mode }
       if (v.skill) summary.skill = v.skill
+      if (v.colophon) {
+        summary.colophon = v.colophon
+        summary.model = v.colophon.label
+        summary.modelDetail = v.colophon.detail
+      }
       return { latest: { ...s.latest, [v.packId]: summary } }
     })
 }))

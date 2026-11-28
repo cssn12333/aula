@@ -10,7 +10,7 @@ import { auditSkill } from '@engine/pipeline'
 import { CourseLanguages } from '@engine/base/language'
 import { tr } from '@shared/ai/i18n'
 import { GENERATION_STAGES, type AgentLaneView, type CreateRequest, type GenerationStage, type RunReport, type RunState, type RunSummary, type RunView } from '@shared/generation/types'
-import { CourseIconCatalog, LESSON_LEARNING_MODES, courseHueForTitle, makePack, type LessonLearningMode, type Pack } from '@shared/schema'
+import { CourseIconCatalog, LESSON_LEARNING_MODES, courseHueForTitle, makePack, resolveCourseColophon, type ColophonRunFallback, type LessonLearningMode, type Pack } from '@shared/schema'
 import { AIError } from '../ai'
 import { keepAsIs } from '../calendar/preparation'
 import { AulaError } from '../errors'
@@ -461,6 +461,11 @@ export class GenerationService {
     const last = v.lanes.reduce((m, l) => (l.finishedAt && l.finishedAt > m ? l.finishedAt : l.startedAt > m ? l.startedAt : m), v.startedAt)
     const out: RunSummary = { id: v.id, packId: v.packId, title: v.title, icon: v.icon, hue: v.hue, state: v.state, progress: v.progress, stageLabel: tr(label[0], label[1]), updated: v.finishedAt ?? last, mode: v.mode }
     if (v.skill) out.skill = v.skill
+    if (v.colophon) {
+      out.model = v.colophon.label
+      out.modelDetail = v.colophon.detail
+      out.colophon = v.colophon
+    }
     return out
   }
 
@@ -622,6 +627,8 @@ export class GenerationService {
     const findings = store ? loadFindings(store, s.runID) : undefined
     const brief = findings ? findingsMarkdown(findings) : ''
     if (brief) view.findings = brief
+    const colophon = colophonFromRun(s, state, pack)
+    if (colophon) view.colophon = colophon
     if (store && pack && (finished || state === 'failed' || state === 'limit' || state === 'paused' || state === 'cancelled')) view.report = this.report(s, store, pack)
     return view
   }
@@ -656,6 +663,28 @@ export class GenerationService {
       ...(s.aula2.researchNote ? { researchNote: s.aula2.researchNote } : {})
     }
   }
+}
+
+export function colophonFromRun(s: GenerationRunState, state: RunState, pack?: Pack) {
+  const fb: ColophonRunFallback = {
+    runId: s.runID,
+    date: s.finishedAt ?? s.startedAt,
+    startedAt: s.startedAt,
+    depth: s.request.depth,
+    status: state,
+    providerNames: s.providerNames,
+    promptTokens: s.usage.promptTokens,
+    completionTokens: s.usage.completionTokens,
+    cachedTokens: s.usage.cachedTokens,
+    reasoningTokens: s.usage.reasoningTokens,
+    verified: s.aula2.verify.verified,
+    fixed: s.aula2.verify.fixed,
+    flagged: s.aula2.verify.flagged
+  }
+  if (s.finishedAt) fb.finishedAt = s.finishedAt
+  return Object.keys(s.providerNames ?? {}).length > 0
+    ? resolveCourseColophon(undefined, fb)
+    : resolveCourseColophon(pack?.generation, fb)
 }
 
 /** Lo que averiguó «Reunir materiales», en Markdown para el monitor. */

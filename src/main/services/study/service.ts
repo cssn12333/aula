@@ -9,7 +9,8 @@ import {
 } from '@engine/study'
 import { decodeAnswerInput, isLanguageCourse, type AnswerInput, type GradeResult } from '@engine/grading'
 import {
-  decodeExercise, decodeLearningConcept, makeSkillProgress, type Exercise, type ItemID, type LearningConceptProgress, type Skill, type StudyProgress
+  decodeExercise, decodeLearningConcept, makeSkillProgress, resolveCourseColophon, type ColophonRunFallback, type Exercise, type ItemID,
+  type LearningConceptProgress, type Skill, type StudyProgress
 } from '@shared/schema'
 import type { CourseOverview } from '@shared/ipc/course-view'
 import type { HomeEvent, HomeSummary } from '@shared/ipc/home'
@@ -25,6 +26,7 @@ import { log } from '../log'
 import { writeJSONAtomic } from '../fs'
 import { getSettings } from '../settings'
 import { uiLanguage } from '../settings/uiLanguage'
+import { GenerationPipeline } from '../pipeline/runner'
 import { allProgress, loadAllCourses, loadCourse, requireStore, updateProgress, type CourseData } from './courses'
 import { gradeOpenAnswer } from './open-grader'
 
@@ -96,9 +98,50 @@ export function overview(packId: ItemID, now = new Date()): CourseOverview {
   return courseOverview(c.pack, c.skills, c.progress, now, studyLang())
 }
 
+function latestRunFallback(store: CourseData['store']): ColophonRunFallback | undefined {
+  try {
+    const runs = GenerationPipeline.previousRuns(store)
+    const run = runs.find((r) => r.aula2.state === 'done' && Object.keys(r.providerNames ?? {}).length > 0)
+      ?? runs.find((r) => Object.keys(r.providerNames ?? {}).length > 0)
+    if (!run) return undefined
+    const out: ColophonRunFallback = {
+      runId: run.runID,
+      date: run.finishedAt ?? run.startedAt,
+      startedAt: run.startedAt,
+      depth: run.request.depth,
+      status: run.aula2.state,
+      providerNames: run.providerNames,
+      promptTokens: run.usage.promptTokens,
+      completionTokens: run.usage.completionTokens,
+      cachedTokens: run.usage.cachedTokens,
+      reasoningTokens: run.usage.reasoningTokens,
+      verified: run.aula2.verify.verified,
+      fixed: run.aula2.verify.fixed,
+      flagged: run.aula2.verify.flagged,
+    }
+    if (run.finishedAt) out.finishedAt = run.finishedAt
+    return out
+  } catch {
+    return undefined
+  }
+}
+
 export async function summary(now = new Date()): Promise<HomeSummary> {
   const courses = loadAllCourses()
-  const inputs: HomeCourseInput[] = courses.map((c) => ({ pack: c.pack, skills: c.skills, generating: c.generating }))
+  const inputs: HomeCourseInput[] = courses.map((c) => {
+    const fallback = c.pack.generation.length ? undefined : latestRunFallback(c.store)
+    const colophon = resolveCourseColophon(c.pack.generation, fallback)
+    if (!colophon) return { pack: c.pack, skills: c.skills, generating: c.generating }
+    return {
+      pack: c.pack,
+      skills: c.skills,
+      generating: c.generating,
+      generatedBy: colophon.label,
+      generatedByDetail: colophon.detail,
+      ...(colophon.models.length ? { generatedModels: colophon.models } : {}),
+      ...(colophon.hybrid ? { generatedHybrid: true } : {}),
+    }
+  })
   const progress: Record<ItemID, StudyProgress> = {}
   for (const c of courses) progress[c.pack.id] = c.progress
   const [events, ready] = await Promise.all([calendarEvents(new Date(now.getTime() - 86_400_000), new Date(now.getTime() + 30 * 86_400_000)), aiReady()])

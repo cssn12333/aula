@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { IDs } from '@engine/base/ids'
 import { readyTopicCount, writtenTopicCount } from '@engine/study/topics'
-import { decodePack, encodePack, packHasExam, type ItemID, type Pack, type PackSummary } from '@shared/schema'
+import { decodePack, encodePack, packHasExam, resolvePackModel, type ItemID, type Pack, type PackSummary } from '@shared/schema'
 import { tr } from '@shared/ai/i18n'
 import { ChangeHistory } from './history/changeHistory'
 import { readJSONFile, writeJSONFile } from './jsonFile'
@@ -255,6 +255,12 @@ export function summarize(p: Pack, id: ItemID = p.id): PackSummary {
   if (p.exam?.date !== undefined) out.examDate = p.exam.date
   if (p.exam?.title !== undefined) out.examTitle = p.exam.title
   if (p.courseCode !== undefined) out.courseCode = p.courseCode
+  const prov = resolvePackModel(p.generation)
+  if (prov) {
+    out.generatedBy = prov.label
+    out.generatedByDetail = prov.detail
+    if (prov.models && prov.models.length > 0) out.generatedModels = prov.models
+  }
   return out
 }
 

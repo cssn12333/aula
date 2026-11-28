@@ -57,6 +57,11 @@ export interface HomeCourse {
   /** Temas con algo escrito, auditados o no: si la creación se paró, lo que se puede estudiar (y no «el curso está vacío»). */
   writtenCount: number
   generating?: boolean
+  /** Resolved AI generation provenance badge fields for home and catalog cards. */
+  generatedBy?: string
+  generatedByDetail?: string
+  generatedModels?: string[]
+  generatedHybrid?: boolean
 }
 
 export interface HomeEvent {

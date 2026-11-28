@@ -120,6 +120,15 @@ export interface GenerationRecord {
   completionTokens: number
   /** done | failed | cancelled | running */
   status: string
+  /** Role -> `"Provider · model"` map recorded by multi-agent generation. */
+  roles?: Record<string, string>
+  depth?: string
+  cachedTokens?: number
+  reasoningTokens?: number
+  durationSec?: number
+  verified?: number
+  fixed?: number
+  flagged?: number
 }
 
 export interface CanvasLink { host: string; courseID: number; courseName: string }
@@ -290,11 +299,25 @@ export function decodeSourceChunk(raw: unknown): SourceChunk | undefined {
 export function decodeGenerationRecord(raw: unknown): GenerationRecord | undefined {
   if (!isObj(raw)) return undefined
   const c: Obj = raw
-  return {
+  let roles: Record<string, string> | undefined
+  if (isObj(c.roles)) {
+    const clean: Record<string, string> = {}
+    for (const [k, v] of Object.entries(c.roles)) {
+      if (typeof v === 'string' && v.trim()) clean[k] = v.trim()
+    }
+    if (Object.keys(clean).length > 0) roles = clean
+  }
+  const optCount = (k: string): number | undefined => {
+    const v = int(c, k)
+    return v === undefined ? undefined : clamp(v, 0, 1e12)
+  }
+  return prune({
     id: flexStr(c, 'id') ?? IDs.short(6), date: date(c, 'date') ?? nowISO(), provider: str(c, 'provider') ?? '', model: str(c, 'model') ?? '',
     summary: str(c, 'summary') ?? '', promptTokens: clamp(int(c, 'promptTokens') ?? 0, 0, 1e12), completionTokens: clamp(int(c, 'completionTokens') ?? 0, 0, 1e12),
-    status: str(c, 'status') ?? 'done'
-  }
+    status: str(c, 'status') ?? 'done', roles, depth: str(c, 'depth'),
+    cachedTokens: optCount('cachedTokens'), reasoningTokens: optCount('reasoningTokens'), durationSec: optCount('durationSec'),
+    verified: optCount('verified'), fixed: optCount('fixed'), flagged: optCount('flagged'),
+  })
 }
 
 function decodeCanvasLink(raw: unknown): CanvasLink | undefined {
@@ -380,7 +403,10 @@ export const encodeSourceMeta = (v: SourceMeta): JSONObject =>
   pickKeys(v, ['id', 'title', 'kind', 'filename', 'url', 'addedAt', 'pages', 'characters', 'status', 'trust', 'note', 'warnings', 'duration'])
 export const encodeSourceChunk = (v: SourceChunk): JSONObject => pickKeys(v, ['id', 'sourceID', 'ordinal', 'page', 'pageEnd', 'heading', 'text', 'start', 'end'])
 export const encodeGenerationRecord = (v: GenerationRecord): JSONObject =>
-  pickKeys(v, ['id', 'date', 'provider', 'model', 'summary', 'promptTokens', 'completionTokens', 'status'])
+  pickKeys(v, [
+    'id', 'date', 'provider', 'model', 'summary', 'promptTokens', 'completionTokens', 'status',
+    'roles', 'depth', 'cachedTokens', 'reasoningTokens', 'durationSec', 'verified', 'fixed', 'flagged',
+  ])
 
 /** El curso como lo escribe Swift (`pack.json`). */
 export function encodePack(p: Pack): JSONObject {

@@ -1,3 +1,5 @@
+import type { ModelColophon } from '@shared/schema/modelBadge'
+
 // Crear un curso con Aula: la petición que hace la interfaz y el estado vivo de una creación (lo que ve el monitor).
 // Formato de las ejecuciones guardadas: el de la app Swift (StudyEngine/Pipeline/GenerationTypes.swift) en Packs/<id>/runs/.
 
@@ -132,6 +134,8 @@ export interface RunView {
   /** Código estable del error (ai_auth, ai_network…): la interfaz lo explica con sus palabras. */
   errorCode?: string
   provider: string
+  /** Optional resolved model provenance & build colophon for live/completed runs. */
+  colophon?: ModelColophon
 }
 
 export interface RunSummary {
@@ -148,4 +152,8 @@ export interface RunSummary {
   mode?: 'create' | 'extend'
   /** El tema de una ampliación de un solo tema: Aprender lo enseña «escribiéndose» mientras dura. */
   skill?: string
+  /** Optional model provenance & detailed build colophon attached by generation service. */
+  model?: string
+  modelDetail?: string
+  colophon?: ModelColophon
 }

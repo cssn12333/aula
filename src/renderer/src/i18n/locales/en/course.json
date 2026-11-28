@@ -279,5 +279,35 @@
   "materials": {
     "add": "Add materials",
     "dropHere": "Drop files to add them to this course"
+  },
+  "colophon": {
+    "title": "Build colophon",
+    "hybrid": "Hybrid",
+    "hybridHint": "Multiple models collaborated by role",
+    "viewRun": "View run log",
+    "refine": "Refine course",
+    "tokens": "{{total}} tokens",
+    "tokensCached": "{{total}} tokens ({{cached}} cached)",
+    "verified_one": "{{count}} verified",
+    "verified_other": "{{count}} verified",
+    "fixed_one": "{{count}} fixed",
+    "fixed_other": "{{count}} fixed",
+    "flagged_one": "{{count}} flagged",
+    "flagged_other": "{{count}} flagged",
+    "depth": {
+      "quick": "Quick build",
+      "standard": "Standard build",
+      "deep": "Deep build"
+    },
+    "roles": {
+      "gatherer": "Materials",
+      "reader": "Reading",
+      "planner": "Planning",
+      "author": "Lessons & practice",
+      "crossCutting": "Glossary & mock exam",
+      "verifier": "Verification",
+      "adjudicator": "Quality review",
+      "extender": "Refinements"
+    }
   }
 }

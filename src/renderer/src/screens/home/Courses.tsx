@@ -8,6 +8,7 @@ import { navigate } from '@renderer/app/router'
 import { courseBuilding, courseRunIssue, coursePartial } from '../course/failure'
 import { useLatestRunsMap } from '../course/runs'
 import { showsAsSample } from '@renderer/lib/sample'
+import { ModelBadgePill } from '../course/ModelColophon'
 
 export function CourseCards({ courses, catalog = false }: { courses: HomeCourse[]; catalog?: boolean }) {
   const { t } = useTranslation(['home', 'common', 'course'])
@@ -60,6 +61,11 @@ export function CourseCards({ courses, catalog = false }: { courses: HomeCourse[
               <div className="px-5 pt-4 pb-5">
                 <div className="font-serif text-[20px] leading-[26px] tracking-[-0.2px] truncate">{c.title}</div>
                 <div className="t-ui text-text3 truncate">{c.subject}</div>
+                {!sample && c.generatedBy && (
+                  <div className="mt-1.5">
+                    <ModelBadgePill label={c.generatedBy} detail={c.generatedByDetail} models={c.generatedModels} hybrid={c.generatedHybrid} />
+                  </div>
+                )}
                 {problem ? (
                   <div className={cx('flex items-center gap-2 mt-4 t-ui font-medium', problem === 'failed' ? 'text-danger' : 'text-warning')}>
                     <Icon name="alert-circle" size={13} /> {t(`course:failure.marker.${problem}`)}

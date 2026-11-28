@@ -26,6 +26,10 @@ export interface PackSummary {
   /** ¿Hay un examen al que apuntar? (con fecha, o un curso que no es «a su ritmo»). */
   hasExam: boolean
   examTitle?: string
+  /** Resolved AI generation provenance label, detail, and distinct display models. */
+  generatedBy?: string
+  generatedByDetail?: string
+  generatedModels?: string[]
 }
 
 /** Campos del examen que cambian: `null` quita un dato opcional (la fecha, la duración…). */

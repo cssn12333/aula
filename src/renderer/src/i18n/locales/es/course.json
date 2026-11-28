@@ -279,5 +279,35 @@
   "materials": {
     "add": "Añadir materiales",
     "dropHere": "Suelta los archivos para añadirlos a este curso"
+  },
+  "colophon": {
+    "title": "Ficha de creación",
+    "hybrid": "Híbrido",
+    "hybridHint": "Varios modelos colaboraron según su papel",
+    "viewRun": "Ver registro",
+    "refine": "Pedir cambios",
+    "tokens": "{{total}} tokens",
+    "tokensCached": "{{total}} tokens ({{cached}} en caché)",
+    "verified_one": "{{count}} comprobado",
+    "verified_other": "{{count}} comprobados",
+    "fixed_one": "{{count}} corregido",
+    "fixed_other": "{{count}} corregidos",
+    "flagged_one": "{{count}} marcado",
+    "flagged_other": "{{count}} marcados",
+    "depth": {
+      "quick": "Rápido",
+      "standard": "Estándar",
+      "deep": "A fondo"
+    },
+    "roles": {
+      "gatherer": "Materiales",
+      "reader": "Lectura",
+      "planner": "Planificación",
+      "author": "Lecciones y práctica",
+      "crossCutting": "Glosario y simulacro",
+      "verifier": "Verificación",
+      "adjudicator": "Revisión final",
+      "extender": "Cambios"
+    }
   }
 }

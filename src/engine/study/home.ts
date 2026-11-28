@@ -2,7 +2,7 @@
 // combinado (primero el curso del examen más cercano, alternando cursos hasta la meta diaria), racha, exámenes y eventos.
 import type { HomeCourse, HomeEvent, HomeExam, HomePlanItem, HomeSummary } from '@shared/ipc/home'
 import { localTimeZone, startOfDay } from '@engine/calendar/time'
-import { ownValue, emptyProgress, type ItemID, type Pack, type StudyProgress } from '@shared/schema'
+import { ownValue, emptyProgress, resolvePackModel, type ItemID, type Pack, type StudyProgress } from '@shared/schema'
 import { L } from '@engine/grading/messages'
 import type { PlanItem } from '@engine/learn'
 import type { SkillsInput, StudyLang } from './types'
@@ -19,6 +19,10 @@ export interface HomeCourseInput {
   skills: SkillsInput
   /** Aún se está creando: el plan de hoy solo con los temas ya listos (ninguno: sin plan) y sin nota. */
   generating?: boolean
+  generatedBy?: string
+  generatedByDetail?: string
+  generatedModels?: string[]
+  generatedHybrid?: boolean
 }
 
 export interface HomeSettings {
@@ -50,6 +54,10 @@ interface CourseDigest {
   /** Cuántas tarjetas y errores cubre el repaso del plan (lo que cabe en sus minutos). */
   fit: Pick<DueFit, 'fitCards' | 'fitMistakes'>
   generating: boolean
+  generatedBy?: string
+  generatedByDetail?: string
+  generatedModels?: string[]
+  generatedHybrid?: boolean
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
@@ -100,6 +108,9 @@ function digest(input: HomeCourseInput, progress: StudyProgress, now: Date, lang
   const r = LearnBridge.readiness(pack, progress, now, lang)
   const seen = hasAttempts(pack, progress)
   const plan = coursePlan(pack, skills, progress, now, generating, lang)
+  const prov = input.generatedBy
+    ? { label: input.generatedBy, detail: input.generatedByDetail ?? input.generatedBy, models: input.generatedModels, hybrid: input.generatedHybrid }
+    : resolvePackModel(pack.generation)
   return {
     pack, progress, generating,
     dueCards: LearnBridge.dueCardCount(pack, skills, progress, now),
@@ -107,7 +118,13 @@ function digest(input: HomeCourseInput, progress: StudyProgress, now: Date, lang
     dueMistakes: Recorder.dueMistakes(progress, now, skills).length,
     readiness: seen ? r.expectedScore : 0, low: seen ? r.low : 0, high: seen ? r.high : 0, coverage: r.coverage, started: seen,
     plan: plan.map((i) => toHomePlanItem(pack, i)),
-    fit: { fitCards: plan.find((i) => i.kind === 'review' && i.id !== 'formulas')?.count, fitMistakes: plan.find((i) => i.kind === 'mistakes')?.count }
+    fit: { fitCards: plan.find((i) => i.kind === 'review' && i.id !== 'formulas')?.count, fitMistakes: plan.find((i) => i.kind === 'mistakes')?.count },
+    ...(prov ? {
+      generatedBy: prov.label,
+      generatedByDetail: prov.detail,
+      ...(prov.models?.length ? { generatedModels: prov.models } : {}),
+      ...(prov.hybrid ? { generatedHybrid: true } : {}),
+    } : {}),
   }
 }
 
@@ -181,6 +198,12 @@ export function buildHomeSummary(inputs: readonly HomeCourseInput[], progressByP
       readyCount: readyTopicCount(c.pack.skills), writtenCount: writtenTopicCount(c.pack.skills), started: c.started
     }
     if (c.generating) h.generating = true
+    if (c.generatedBy) {
+      h.generatedBy = c.generatedBy
+      if (c.generatedByDetail) h.generatedByDetail = c.generatedByDetail
+      if (c.generatedModels?.length) h.generatedModels = c.generatedModels
+      if (c.generatedHybrid) h.generatedHybrid = true
+    }
     return h
   })
 

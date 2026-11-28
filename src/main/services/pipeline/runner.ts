@@ -21,7 +21,8 @@ import type { AgentEvent, AgentResult } from '@shared/ai/types'
 import { aiLocale, tr } from '@shared/ai/i18n'
 import { settingsPath } from '@shared/settings/sections'
 import type { PageRasterizer } from '@shared/ingest'
-import type { Pack, Skill } from '@shared/schema'
+import type { GenerationRecord, Pack, Skill } from '@shared/schema'
+import { parseProviderModel, resolveCourseColophon, type ColophonRunFallback } from '@shared/schema'
 import { AIError, BudgetError, withAIUse } from '../ai'
 import { classificationText } from '../ai/errors'
 import { waitText } from '../ai/http/providerErrors'
@@ -308,6 +309,7 @@ export class GenerationPipeline {
     } finally {
       if (this.laneTimer) { clearTimeout(this.laneTimer); this.laneTimer = undefined }
       this.closeLanes()
+      this.recordGenerationMetadata()
       this.save()
       this.changed()
     }
@@ -346,6 +348,84 @@ export class GenerationPipeline {
   private closeLanes(): void {
     const at = this.now().toISOString()
     for (const l of this.state.aula2.lanes) if (l.status === 'working') { l.status = 'done'; l.finishedAt = at }
+  }
+
+  /** Persist resolved model provenance and telemetry into `pack.generation` on run completion/stop. */
+  private recordGenerationMetadata(): void {
+    const roles: Record<string, string> = {}
+    for (const [role, val] of Object.entries(this.state.providerNames ?? {})) {
+      if (typeof val === 'string' && val.trim()) roles[role] = val.trim()
+    }
+    if (Object.keys(roles).length === 0) return
+
+    const finishedIso = this.state.finishedAt ?? this.now().toISOString()
+    const startedMs = Date.parse(this.state.startedAt)
+    const finishedMs = Date.parse(finishedIso)
+    const durationSec =
+      Number.isFinite(startedMs) && Number.isFinite(finishedMs) && finishedMs >= startedMs
+        ? Math.round((finishedMs - startedMs) / 1000)
+        : undefined
+
+    const fb: ColophonRunFallback = {
+      runId: this.runID,
+      date: finishedIso,
+      startedAt: this.state.startedAt,
+      finishedAt: finishedIso,
+      depth: this.state.request.depth,
+      status: this.state.aula2.state ?? 'done',
+      providerNames: roles,
+      promptTokens: this.state.usage.promptTokens,
+      completionTokens: this.state.usage.completionTokens,
+      cachedTokens: this.state.usage.cachedTokens,
+      reasoningTokens: this.state.usage.reasoningTokens,
+      ...(durationSec !== undefined ? { durationSec } : {}),
+      verified: this.state.aula2.verify.verified,
+      fixed: this.state.aula2.verify.fixed,
+      flagged: this.state.aula2.verify.flagged
+    }
+    const colophon = resolveCourseColophon(undefined, fb)
+
+    const order = ['author', 'planner', 'extender', 'verifier', 'crossCutting', 'reader', 'gatherer', 'adjudicator']
+    const providers: string[] = []
+    const models: string[] = []
+    for (const role of [...order, ...Object.keys(roles).filter((k) => !order.includes(k))]) {
+      const raw = roles[role]
+      if (!raw) continue
+      const parsed = parseProviderModel(raw)
+      if (parsed.provider && !providers.includes(parsed.provider)) providers.push(parsed.provider)
+      if (parsed.model && !models.includes(parsed.model)) models.push(parsed.model)
+    }
+
+    const record: GenerationRecord = {
+      id: this.runID,
+      date: finishedIso,
+      provider: providers.join(' + ') || colophon?.detail || '',
+      model: models.join(' + ') || colophon?.label || '',
+      summary: this.changeActor.label ?? '',
+      promptTokens: Math.max(0, Math.round(this.state.usage.promptTokens || 0)),
+      completionTokens: Math.max(0, Math.round(this.state.usage.completionTokens || 0)),
+      status: this.state.aula2.state ?? 'done',
+      roles,
+      depth: this.state.request.depth
+    }
+    const cached = this.state.usage.cachedTokens ?? 0
+    const reasoning = this.state.usage.reasoningTokens ?? 0
+    if (cached > 0) record.cachedTokens = Math.round(cached)
+    if (reasoning > 0) record.reasoningTokens = Math.round(reasoning)
+    if (durationSec !== undefined && durationSec > 0) record.durationSec = durationSec
+    if (this.state.aula2.verify.verified > 0) record.verified = this.state.aula2.verify.verified
+    if (this.state.aula2.verify.fixed > 0) record.fixed = this.state.aula2.verify.fixed
+    if (this.state.aula2.verify.flagged > 0) record.flagged = this.state.aula2.verify.flagged
+
+    try {
+      this.store.updatePack((p) => {
+        const idx = p.generation.findIndex((r) => r.id === record.id)
+        if (idx >= 0) p.generation[idx] = record
+        else p.generation.push(record)
+      })
+    } catch {
+      /* el curso ya no existe al cerrar */
+    }
   }
 
   /** ¿Se llegó al tope de gasto de hoy? Se para entre etapas en vez de dejar trabajo a medias. */

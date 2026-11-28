@@ -1,7 +1,7 @@
 // Cursos («Cuadernos de estudio»): catálogo sereno de asignaturas con filtros, portada mate CoverBand e iconos vivos.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Chip, Icon, Spinner } from '@renderer/design'
+import { Button, Chip, Icon, ProviderLogo, Spinner } from '@renderer/design'
 import { navigate } from '@renderer/app/router'
 import { useScreenTitle } from '@renderer/app/title'
 import { useRpc } from '@renderer/lib/useRpc'
@@ -14,13 +14,24 @@ type Filter = 'all' | 'exam' | 'review'
 export default function Courses() {
   const { t } = useTranslation(['home', 'common'])
   const [filter, setFilter] = useState<Filter>('all')
+  const [modelFilter, setModelFilter] = useState<string | null>(null)
   useScreenTitle(t('courses'))
   const { data, error } = useRpc('home.summary', undefined, { events: ['courses.changed', 'calendar.changed'] as never })
   const summary = data ?? (error && (import.meta.env.DEV || new URLSearchParams(location.search).has('demo')) ? mockHome() : undefined)
   const courses = summary?.courses ?? []
   const withExam = courses.filter((c) => !!c.examDate && !showsAsSample(c.id))
   const withReview = courses.filter((c) => c.dueCards > 0 || c.mistakes > 0)
-  const visible = filter === 'exam' ? withExam : filter === 'review' ? withReview : courses
+  const modelOptions = Array.from(
+    new Set(
+      courses
+        .filter((c) => !showsAsSample(c.id))
+        .flatMap((c) => (c.generatedModels?.length ? c.generatedModels : c.generatedBy ? [c.generatedBy] : []))
+    )
+  )
+  const baseVisible = filter === 'exam' ? withExam : filter === 'review' ? withReview : courses
+  const visible = modelFilter
+    ? baseVisible.filter((c) => c.generatedModels?.includes(modelFilter) || c.generatedBy === modelFilter)
+    : baseVisible
 
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto px-4 pb-12 @lg:px-6">
@@ -39,8 +50,8 @@ export default function Courses() {
             </Button>
           </div>
           {courses.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label={t('courses')}>
-              <Chip active={filter === 'all'} onClick={() => setFilter('all')}>
+            <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label={t('courses')}>
+              <Chip active={filter === 'all' && !modelFilter} onClick={() => { setFilter('all'); setModelFilter(null) }}>
                 {t('filterAll')} · {courses.length}
               </Chip>
               {withExam.length > 0 && (
@@ -52,6 +63,21 @@ export default function Courses() {
                 <Chip active={filter === 'review'} onClick={() => setFilter('review')}>
                   {t('filterReview')} · {withReview.length}
                 </Chip>
+              )}
+              {modelOptions.length >= 2 && (
+                <>
+                  <span className="mx-1 h-4 w-px bg-line-soft" aria-hidden />
+                  {modelOptions.map((m) => (
+                    <Chip
+                      key={m}
+                      active={modelFilter === m}
+                      icon={<ProviderLogo model={m} size={14} decorative />}
+                      onClick={() => setModelFilter((cur) => (cur === m ? null : m))}
+                    >
+                      {m}
+                    </Chip>
+                  ))}
+                </>
               )}
             </div>
           )}
