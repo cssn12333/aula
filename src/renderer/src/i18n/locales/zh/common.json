@@ -1,0 +1,131 @@
+{
+  "app": {
+    "name": "Aula",
+    "tagline": "你的学习伙伴"
+  },
+  "nav": {
+    "home": "今日",
+    "calendar": "日历",
+    "chat": "Aula",
+    "tools": "工具",
+    "documents": "文档",
+    "inbox": "动态",
+    "stats": "统计",
+    "settings": "设置",
+    "courses": "你的课程",
+    "coursesShort": "课程",
+    "moreMenu": "更多板块",
+    "newCourse": "新建课程",
+    "collapse": "收起侧边栏",
+    "expand": "展开侧边栏",
+    "back": "后退",
+    "forward": "前进",
+    "noCourses": "暂无课程",
+    "examToday": "今天考试",
+    "examTomorrow": "明天考试",
+    "examInDays_one": "还有 {{count}} 天考试",
+    "examInDays_other": "还有 {{count}} 天考试",
+    "sampleCourse": "示例课程"
+  },
+  "search": {
+    "placeholder": "搜索 Aula",
+    "hint": "课程、课时、工具、操作",
+    "empty": "没有找到内容，换个关键词试试。"
+  },
+  "actions": {
+    "cancel": "取消",
+    "save": "保存",
+    "done": "完成",
+    "close": "关闭",
+    "delete": "删除",
+    "edit": "编辑",
+    "retry": "重试",
+    "continue": "继续",
+    "start": "开始",
+    "open": "打开",
+    "more": "更多",
+    "back": "返回",
+    "next": "下一步",
+    "skip": "跳过",
+    "copy": "复制",
+    "copied": "已复制"
+  },
+  "time": {
+    "today": "今天",
+    "tomorrow": "明天",
+    "inDays_one": "{{count}} 天后",
+    "inDays_other": "{{count}} 天后",
+    "daysAgo_one": "{{count}} 天前",
+    "daysAgo_other": "{{count}} 天前"
+  },
+  "greeting": {
+    "morning": "早上好",
+    "afternoon": "下午好",
+    "evening": "晚上好",
+    "withName": "{{greeting}}，{{name}}"
+  },
+  "errors": {
+    "generic": "出错了",
+    "retry": "请稍后再试。",
+    "screen": "无法显示此页面。你的课程和学习进度都安全保存着。",
+    "details": "技术详情"
+  },
+  "approval": {
+    "action": {
+      "click": "Aula 想要点击“{{label}}”",
+      "navigate": "Aula 想要打开“{{label}}”",
+      "download": "Aula 想要下载“{{label}}”",
+      "submit": "Aula 想要提交“{{label}}”"
+    },
+    "allow": "允许",
+    "deny": "拒绝",
+    "timeLeft": "剩余确认时间",
+    "autoDeny": "如果不响应，Aula 将不会执行（{{seconds}} 秒）",
+    "more_one": "还有 {{count}} 个请求等待处理",
+    "more_other": "还有 {{count}} 个请求等待处理"
+  },
+  "aiConsent": {
+    "title": "使用 AI 前的说明",
+    "lead": "为了回答你的问题、批改作答并生成课程，Mac 上的 Aula 会向第三方 AI 发送数据：",
+    "leadServer": "为了回答你的问题、批改作答并生成课程，你的 Aula 服务器会向第三方 AI 发送数据：",
+    "usesAnswers": "你输入和添加的内容，以及课程、进度和 Aula 记住的信息中所需的部分",
+    "usesRecordings": "你添加的录音，用于转写文字",
+    "policy": "各服务商依据各自的隐私政策处理这些数据。Luum Labs 不会收到任何数据。",
+    "change": "你可以在“设置 → 你的 AI”中更换 AI，或切换为运行在本地电脑上的模型。",
+    "changeServer": "你可以在“设置 → 你的 AI”中更换 AI，或切换为运行在服务器本地的模型。",
+    "privacy": "隐私政策",
+    "accept": "继续",
+    "cancel": "取消",
+    "declined": "未向 AI 发送任何内容。",
+    "demo": "当前演示模式下不会向任何地方发送数据，回答均为预先录制。在你的主力设备上，Aula 只会把你输入的内容和课程所需资料发往你选定的 AI（如 Anthropic、OpenAI 或 Google），并会在首次发送前征求你的同意。"
+  },
+  "sample": {
+    "tag": "示例",
+    "hint": "这是随 Aula 附带的示例课程，方便你了解用法，随时可以删除。"
+  },
+  "live": {
+    "title": "Aula 内置浏览器",
+    "opening": "正在打开…",
+    "reload": "刷新",
+    "close": "关闭",
+    "yourTurn": "现在由你操作：页面已交给你。",
+    "aulaTurn": "Aula 正在查看当前页面内容。",
+    "signInHint": "像平时一样登录即可。Aula 不会查看或保存你的密码。",
+    "give": "让 Aula 查看",
+    "take": "由我接管",
+    "confirmSignIn": "我已登录",
+    "signedIn": "已登录到 {{name}}",
+    "notSignedIn": "Aula 还没检测到登录状态，请完成登录后再点一次。",
+    "aulaLooking": "Aula 正在查看你的页面",
+    "aulaLookingHint": "它只会只读查看：不会点击、输入或提交任何内容，看后会回到对话里告诉你。",
+    "typeHere": "在这里输入",
+    "openHere": "在这里登录",
+    "gone": "该浏览器窗口已关闭，可以让 Aula 重新打开。",
+    "offLimits": "此页面无法在这里打开",
+    "offLimitsHint": "在手机或平板端，Aula 浏览器只允许打开你的学习平台及其登录页，{{host}} 不在其中。",
+    "offLimitsMac": "你可以在运行 Aula 的电脑上打开它。如果这是高校登录流程的一步，请先在电脑端登录：“设置 → 你的平台”。",
+    "home": "回到我的平台",
+    "refused": "Aula 未打开 {{host}}：当前端只允许访问你的学习平台及其登录页。",
+    "refusedMac": "Aula 未打开 {{host}}：上一次由手机或平板触发，该端只允许访问学习平台。点击页面即可在当前电脑继续。"
+  }
+}

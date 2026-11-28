@@ -2,9 +2,9 @@
 # Firma de macOS desde 0.2.6: Developer ID Application del equipo 87BM9KFJZW, hardened runtime, sello de tiempo seguro
 # de Apple y notarización grapada. scripts/release-local.sh fija la identidad por su SHA-1 y comprueba las credenciales
 # del notario antes de compilar; la 0.2.5 (certificado local) es el puente inmutable. docs/PUBLISHING.md → Signing.
-appId: com.luumlabs.aula
-productName: Aula
-copyright: Copyright © 2026 Luum Labs
+appId: com.cssn12333.qingjian
+productName: Qingjian
+copyright: Copyright © 2026 Luum Labs & Qingjian Contributors
 directories:
   output: release
   buildResources: build
@@ -86,7 +86,7 @@ mac:
     - { from: native/tsnet/bin, to: bin, filter: ["aula-tsnet"] }
     - { from: build, to: ".", filter: ["Assets.car"] }
   # el .zip (lo que descargan las actualizaciones) se llama como el .dmg: Aula-<v>-mac.zip
-  artifactName: Aula-${version}-mac.${ext}
+  artifactName: Qingjian-${version}-mac.${ext}
   target:
     - target: dmg
       arch: [universal]
@@ -96,7 +96,7 @@ dmg:
   # sin firmar aquí: electron-builder lo firmaría sin notarizar. Lo firma, lo notariza y le grapa el ticket
   # scripts/release-mac-dmg.mjs (release-local.sh), que también rehace su .blockmap y su entrada de latest-mac.yml
   sign: false
-  artifactName: Aula-${version}-mac.${ext}
+  artifactName: Qingjian-${version}-mac.${ext}
   contents:
     - { x: 150, y: 190 }
     - { x: 390, y: 190, type: link, path: /Applications }
@@ -109,12 +109,12 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
-  artifactName: Aula-${version}-win-${arch}.${ext}
+  artifactName: Qingjian-${version}-win-${arch}.${ext}
 nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
-  artifactName: Aula-Setup-${version}.${ext}
+  artifactName: Qingjian-Setup-${version}.${ext}
 linux:
   icon: build/icons
   # el componente de Tailscale de «Aula en tus dispositivos» y de Aula como servidor (docs/SERVER.md), uno por arquitectura:
@@ -122,23 +122,23 @@ linux:
   extraResources:
     - { from: "native/tsnet/bin/linux-${arch}", to: bin, filter: ["aula-tsnet"] }
   category: Education
-  synopsis: Your study companion
-  description: Turns your notes, slides and past exams, or any topic, into an interactive course and studies it with you.
+  synopsis: Your study companion (based on Aula)
+  description: Qingjian (based on luumlabs/aula) turns your notes, slides and past exams, or any topic, into an interactive course and studies it with you.
   # la .deb necesita un responsable con correo (sin él, electron-builder no la genera): la dirección noreply de GitHub
-  maintainer: Luum Labs <253840303+luumlabs@users.noreply.github.com>
+  maintainer: Wei,Mingbo <178851491+cssn12333@users.noreply.github.com>
   target:
     - target: AppImage
       arch: [x64, arm64]
     - target: deb
       arch: [x64]
-  artifactName: Aula-${version}-linux-${arch}.${ext}
+  artifactName: Qingjian-${version}-linux-${arch}.${ext}
 publish:
   provider: github
-  owner: luumlabs
+  owner: cssn12333
   repo: aula
   # borrador: nadie lo ve (ni se ofrece como actualización) hasta que se publica a mano en GitHub tras probarlo
   releaseType: draft
 # título y notas de la versión (inglés y español); al publicar otra versión, apuntar a sus notas
 releaseInfo:
-  releaseName: Aula 0.2.9
+  releaseName: Qingjian 0.2.9
   releaseNotesFile: docs/release-notes/0.2.9.md

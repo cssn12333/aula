@@ -1,0 +1,94 @@
+{
+  "draft": {
+    "discard": "丢弃草稿",
+    "discardTitle": "丢弃这个课程草稿？",
+    "discardBody": "课程标题、备注以及 Aula 已经读取的资料将会被删除。",
+    "discardConfirm": "丢弃",
+    "keep": "保留草稿",
+    "replaceTitle": "你还有一个未建完的课程",
+    "replaceBody": "你之前已经开始设置“{{title}}”。要丢弃它并改为创建这一门吗？",
+    "replaceBodyUntitled": "你之前已经开始设置另一门课程。要丢弃它并改为创建这一门吗？",
+    "replaceConfirm": "丢弃旧草稿并新建"
+  },
+  "title": "新建课程",
+  "heading": "你想学什么？",
+  "subheading": "输入课程名称或考试科目。附上你的课件和真题效果更好，不过也可以不传。",
+  "titlePlaceholder": "例如：信号与系统期末、ED 半导体器件、运放与反馈…",
+  "examDate": "考试日期",
+  "addDate": "添加日期",
+  "clearDate": "移除日期",
+  "level": "学习阶段",
+  "levels": {
+    "school": "初中",
+    "highschool": "高中",
+    "university": "大学",
+    "official": "考公 / 资格考试",
+    "language": "语言学习",
+    "hobby": "兴趣拓展"
+  },
+  "materials": "你的学习资料",
+  "materialsHint": "拖入 PDF、Word、PowerPoint、笔记或板书照片、历年真题、课堂录音或录像…",
+  "materialsHint_touch": "添加 PDF、Word、PowerPoint、笔记或板书照片、历年真题、课堂录音或录像…",
+  "drop": "把文件拖到这里",
+  "drop_touch": "在这里添加文件",
+  "browse": "选择文件",
+  "pasteText": "粘贴文本",
+  "addLink": "添加链接",
+  "add": "添加",
+  "addText": "把这段文本加入资料",
+  "addLinkNow": "把这个链接加入资料",
+  "linkPlaceholder": "https://…",
+  "textPlaceholder": "粘贴课堂笔记或老师划的重点…",
+  "official": "官方资料（教师发布）",
+  "pages_one": "{{count}} 页",
+  "pages_other": "{{count}} 页",
+  "reading": "正在读取…",
+  "fromPlatform": "在 {{platform}} 上查找我的资料",
+  "fromPlatformHint": "Aula 会使用你已登录的会话（仅只读浏览），抓回本次考试覆盖的资料。",
+  "more": "更多细节（可选）",
+  "topics": "考试范围与重点",
+  "topicsPlaceholder": "例如：第 1–7 讲、PN 结与 MOSFET、历年大题高频考点…",
+  "examNotes": "考试题型与要求",
+  "examNotesPlaceholder": "例如：英文闭卷 100 分、90 分钟、允许带计算器、需写清推导步骤…",
+  "lessonMode": "上课方式偏好",
+  "lessonModes": {
+    "stepByStep": {
+      "title": "步步引导",
+      "body": "讲完一个概念后立刻小测，确认掌握再继续。"
+    },
+    "explore": {
+      "title": "自主探索",
+      "body": "按自己的节奏学，随堂提问可选做。"
+    },
+    "read": {
+      "title": "纯阅读讲义",
+      "body": "连贯阅读整篇讲义，中途不插入打断提问。"
+    }
+  },
+  "courseLanguage": "课程内容语言",
+  "courseLanguageHint": "Aula 会用这种语言生成本课程内容，并记住作为后续新课程的默认选项。",
+  "depth": "课程体量",
+  "depths": {
+    "quick": {
+      "title": "速成精简",
+      "body": "只保留核心考点，适合明天就考。"
+    },
+    "standard": {
+      "title": "标准完整",
+      "body": "完整课程，含练习题、闪卡和答案核验。"
+    },
+    "deep": {
+      "title": "深度详尽",
+      "body": "更多专题、习题与图表，生成耗时更长。"
+    }
+  },
+  "web": "资料缺失时联网检索补充",
+  "verify": "由另一位 AI 交叉校验答案",
+  "create": "创建课程",
+  "creating": "正在准备…",
+  "needTitle": "请输入想学的内容",
+  "noAI": "创建课程需要配置 AI",
+  "noAIBody": "先去设置里选一个 AI：Aula 会自动检测你电脑上已有的模型。",
+  "chooseAI": "选择 AI",
+  "removed": "已移除资料"
+}

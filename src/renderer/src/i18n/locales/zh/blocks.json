@@ -1,0 +1,137 @@
+{
+  "callout": {
+    "note": "笔记",
+    "tip": "提示",
+    "warning": "注意",
+    "definition": "定义",
+    "theorem": "定理",
+    "remember": "牢记",
+    "example": "示例",
+    "examTip": "考试要点",
+    "mistake": "常见易错点",
+    "question": "思考一下",
+    "source": "出自你的资料"
+  },
+  "source": {
+    "page": "第 {{page}} 页",
+    "pages": "第 {{from}}–{{to}} 页",
+    "yours": "出自你的资料",
+    "open": "打开该资料",
+    "listen": "听这一段（{{time}}）"
+  },
+  "recap": {
+    "title": "本节要点"
+  },
+  "example": {
+    "eyebrow": "例题精讲",
+    "progress": "第 {{shown}} / {{total}} 步",
+    "steps_one": "共 {{count}} 步",
+    "steps_other": "共 {{count}} 步",
+    "result": "结果",
+    "first": "查看第一步",
+    "next": "下一步",
+    "all": "展开完整解析",
+    "hide": "收起步骤"
+  },
+  "formulas": {
+    "copy": "复制 LaTeX",
+    "when": "适用场景："
+  },
+  "code": {
+    "copy": "复制代码",
+    "copied": "已复制",
+    "copyFailed": "复制失败",
+    "code": "代码",
+    "output": "输出",
+    "text": "文本",
+    "pseudocode": "伪代码"
+  },
+  "predict": {
+    "eyebrow": "继续看之前先想一想",
+    "hint": "先选一个答案——然后再看为什么。",
+    "right": "思路非常正确！",
+    "wrong": "很接近了，正确答案是 {{letter}}。",
+    "wrongNoAnswer": "不是这个。"
+  },
+  "spot": {
+    "eyebrow": "找出其中的错误",
+    "lines_one": "共 {{count}} 行",
+    "lines_other": "共 {{count}} 行",
+    "here": "错在这里",
+    "hint": "点击出错的那一行。",
+    "right": "没错——就是这儿！",
+    "wrong": "不是这行：错误在第 {{line}} 行。",
+    "wrongNoLine": "不是这行。"
+  },
+  "common": {
+    "retry": "重试",
+    "close": "关闭"
+  },
+  "tryit": {
+    "title": "试一试",
+    "count_one": "{{count}} 道练习",
+    "count_other": "{{count}} 道练习",
+    "inLesson": "课内随堂练习",
+    "start": "开始"
+  },
+  "image": {
+    "image": "图片",
+    "zoom": "放大：{{alt}}",
+    "missing": "该图片在当前课程中不可用。",
+    "point": "标注 {{n}}：{{label}}"
+  },
+  "numberline": {
+    "label": "数轴"
+  },
+  "plot": {
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "reset": "恢复初始视图",
+    "wheelHint": "{{mod}} + 滚轮缩放 · 拖拽移动",
+    "summary": "图像 {{title}}：{{curves}}。x 范围 {{x0}} 到 {{x1}}；y 范围 {{y0}} 到 {{y1}}。"
+  },
+  "explore": {
+    "eyebrow": "交互探索",
+    "reset": "重置",
+    "try": "试试这个"
+  },
+  "chart": {
+    "empty": "此图表暂无数据。",
+    "other": "其他",
+    "total": "总计"
+  },
+  "timeline": {
+    "bc": "公元前 {{n}} 年",
+    "ma": "{{n}} 百万年前",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "asScale": "按时间比例显示",
+    "asList": "按列表显示",
+    "undated": "未标在时间轴上（无日期）：{{list}}",
+    "hint": "点击事件查看详情。"
+  },
+  "unknown": {
+    "title": "此内容暂时无法显示",
+    "tooDeep": "嵌套层级过深。",
+    "damaged": "该内容块已损坏，无法读取。其余课程内容不受影响。",
+    "newer": "这是当前版本 Aula 尚不支持的内容类型（“{{type}}”）。其余课程内容不受影响。",
+    "failed": "渲染该内容时出错。其余课程内容不受影响。"
+  },
+  "preview": {
+    "title": "课程内容块",
+    "subtitle": "来自示例课程与手写样例的所有内容块类型。",
+    "mode": {
+      "lesson": "课程",
+      "chat": "对话",
+      "print": "打印"
+    },
+    "section": "章节",
+    "samples": "各类样例",
+    "all": "全部",
+    "blocks_one": "{{count}} 个内容块",
+    "blocks_other": "{{count}} 个内容块",
+    "tryit_one": "将打开 {{count}} 道练习",
+    "tryit_other": "将打开 {{count}} 道练习",
+    "source": "将打开资料第 {{page}} 页"
+  }
+}

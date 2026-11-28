@@ -36,18 +36,19 @@ if (device || touch) {
   }
 }
 
-export const SUPPORTED = ['es', 'en'] as const
+export const SUPPORTED = ['es', 'en', 'zh'] as const
 export type UILang = (typeof SUPPORTED)[number]
 
 export function pickLanguage(pref: string | undefined, system: string): UILang {
-  if (pref === 'es' || pref === 'en') return pref
+  if (pref === 'es' || pref === 'en' || pref === 'zh') return pref
   const s = (system || 'en').toLowerCase()
+  if (s.startsWith('zh')) return 'zh'
   return s.startsWith('es') ? 'es' : 'en'
 }
 
 void i18n.use(initReactI18next).init({
   resources,
-  lng: pickLanguage(undefined, navigator.language),
+  lng: import.meta.env.MODE === 'test' ? 'en' : pickLanguage(undefined, navigator.language),
   fallbackLng: 'en',
   defaultNS: 'common',
   ns: Object.keys(resources.es ?? {}),

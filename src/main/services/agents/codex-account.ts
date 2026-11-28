@@ -14,17 +14,20 @@ import { AgentError, AgentL10n, CancelledError, humanDuration } from './errors'
 import { eventStream } from './engine'
 import { arr, get, int, isObject, str, tryParse } from './json'
 import { LineBuffer } from './line-buffer'
-import { childEnvironment } from './locator'
+import { childEnvironment, findExecutable, prepareLocator } from './locator'
 import { toml } from './mcp-config'
 import { stripANSI } from './probe'
 
 export const CODEX_LOGIN_TIMEOUT_MS = 600_000
+const CODEX_CATALOG_TTL_MS = 6 * 60 * 60 * 1000
+const codexCatalogCache = new Map<string, { fetchedAt: number; models: CodexModel[] }>()
 
 /** Un modelo de la cuenta según la CLI. */
 export interface CodexModel {
   id: string
   displayName?: string
   contextLength?: number
+  effectiveContextPercent?: number
   supportsTools: boolean
   supportsVision?: boolean
   reasoningEfforts: string[]
@@ -71,12 +74,37 @@ export async function codexModels(executable: string, home: string | undefined):
     const json = tryParse(out.stdout.toString('utf8'))
     if (json === undefined) continue
     const models = parseCodexModels(json)
-    if (models.length > 0) return models
+    if (models.length > 0) {
+      codexCatalogCache.set(`${executable}|${home ?? ''}`, { fetchedAt: Date.now(), models })
+      return models
+    }
   }
   return []
 }
 
-/** `{"models":[{slug, display_name, visibility, priority, context_window, input_modalities, supported_reasoning_levels}]}`. */
+/** Devuelve la ventana máxima y el umbral de autocompactación que admite la CLI para ese modelo. */
+export async function codexMaxContextForModel(
+  executable: string | undefined,
+  home: string | undefined,
+  model: string | undefined
+): Promise<{ contextWindow: number; autoCompactTokenLimit: number } | undefined> {
+  await prepareLocator()
+  const exe = findExecutable('codex', executable)
+  if (!exe) return undefined
+  const cacheKey = `${exe}|${home ?? ''}`
+  const cached = codexCatalogCache.get(cacheKey)
+  const models = cached && Date.now() - cached.fetchedAt < CODEX_CATALOG_TTL_MS ? cached.models : await codexModels(exe, home)
+  const wanted = model?.trim()
+  const entry = (wanted ? models.find((m) => m.id === wanted) : undefined) ?? models[0]
+  if (!entry?.contextLength || entry.contextLength <= 0) return undefined
+  const pct = entry.effectiveContextPercent && entry.effectiveContextPercent > 0 && entry.effectiveContextPercent <= 100 ? entry.effectiveContextPercent : 95
+  return {
+    contextWindow: entry.contextLength,
+    autoCompactTokenLimit: Math.floor((entry.contextLength * pct) / 100)
+  }
+}
+
+/** `{"models":[{slug, display_name, visibility, priority, context_window, max_context_window, input_modalities, supported_reasoning_levels}]}`. */
 export function parseCodexModels(json: unknown): CodexModel[] {
   const list = arr(get(json, 'models')) ?? arr(json) ?? []
   const rows: [number, CodexModel][] = []
@@ -84,6 +112,9 @@ export function parseCodexModels(json: unknown): CodexModel[] {
     if (!isObject(m)) continue
     const slug = str(m.slug)
     if (!slug || m.visibility === 'hide') continue
+    const ctx = int(m.context_window)
+    const maxCtx = int(m.max_context_window)
+    const effectivePct = int(m.effective_context_window_percent)
     const modalities = arr(m.input_modalities)
     const efforts = (arr(m.supported_reasoning_levels) ?? [])
       .map((e) => str(e) ?? str(get(e, 'effort')))
@@ -93,7 +124,8 @@ export function parseCodexModels(json: unknown): CodexModel[] {
       {
         id: slug,
         displayName: str(m.display_name),
-        contextLength: int(m.context_window),
+        contextLength: maxCtx !== undefined && ctx !== undefined ? Math.max(ctx, maxCtx) : (maxCtx ?? ctx),
+        ...(effectivePct !== undefined ? { effectiveContextPercent: effectivePct } : {}),
         supportsTools: true,
         supportsVision: modalities ? modalities.includes('image') : undefined,
         reasoningEfforts: efforts,

@@ -143,7 +143,12 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
             action={claude?.installed ? () => void use('claude-cli') : undefined}
             busy={busy === 'claude-cli'}
             logo="claude"
-            extra={<ReasoningSelect provider={view('claude-cli')} onChanged={reloadViews} />}
+            extra={
+              <>
+                {claude?.installed && view('claude-cli') && <LiveModelSelect provider={view('claude-cli')!} onChanged={reloadViews} />}
+                <ReasoningSelect provider={view('claude-cli')} onChanged={reloadViews} />
+              </>
+            }
           />
           <Option
             active={activeId === 'codex-cli'}
@@ -158,7 +163,12 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
             actionLabel={detection?.codexManagedLoggedIn || codex?.loggedIn ? undefined : t('ai.chatgptConnect')}
             busy={busy === 'codex-cli'}
             logo="chatgpt"
-            extra={<ReasoningSelect provider={view('codex-cli')} onChanged={reloadViews} />}
+            extra={
+              <>
+                {(detection?.codexManagedLoggedIn || codex?.loggedIn) && view('codex-cli') && <LiveModelSelect provider={view('codex-cli')!} onChanged={reloadViews} />}
+                <ReasoningSelect provider={view('codex-cli')} onChanged={reloadViews} />
+              </>
+            }
           />
           <AnimatePresence>
             {loginBusy && (
@@ -204,8 +214,40 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
           {!detection?.recommendedModel && !ollama && !lmstudio && (
             <p className="t-ui text-text3 leading-relaxed">{detection ? t('ai.localNone') : t('ai.localChecking')}</p>
           )}
-          {ollama && <Option active={activeId === 'ollama'} title={t('ai.ollama')} detail={t('ai.running', { count: ollama.models.length })} ready action={() => void use('ollama')} busy={busy === 'ollama'} logo="ollama" />}
-          {lmstudio && <Option active={activeId === 'lmstudio'} title={t('ai.lmstudio')} detail={t('ai.running', { count: lmstudio.models.length })} ready action={() => void use('lmstudio')} busy={busy === 'lmstudio'} logo="lmstudio" />}
+          {ollama && (
+            <Option
+              active={activeId === 'ollama'}
+              title={t('ai.ollama')}
+              detail={t('ai.running', { count: ollama.models.length })}
+              ready
+              action={() => void use('ollama')}
+              busy={busy === 'ollama'}
+              logo="ollama"
+              extra={view('ollama') ? (
+                <>
+                  <LiveModelSelect provider={view('ollama')!} onChanged={reloadViews} />
+                  <ReasoningSelect provider={view('ollama')} onChanged={reloadViews} />
+                </>
+              ) : undefined}
+            />
+          )}
+          {lmstudio && (
+            <Option
+              active={activeId === 'lmstudio'}
+              title={t('ai.lmstudio')}
+              detail={t('ai.running', { count: lmstudio.models.length })}
+              ready
+              action={() => void use('lmstudio')}
+              busy={busy === 'lmstudio'}
+              logo="lmstudio"
+              extra={view('lmstudio') ? (
+                <>
+                  <LiveModelSelect provider={view('lmstudio')!} onChanged={reloadViews} />
+                  <ReasoningSelect provider={view('lmstudio')} onChanged={reloadViews} />
+                </>
+              ) : undefined}
+            />
+          )}
         </Group>
       </div>
 

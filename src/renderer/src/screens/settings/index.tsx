@@ -341,6 +341,7 @@ function GeneralSection({ s, update }: { s: AppSettings; update: Upd }) {
           onChange={(v) => void update({ general: { language: v } })}
           options={[
             { value: 'system', label: t('general.languageSystem') },
+            { value: 'zh', label: '简体中文' },
             { value: 'es', label: 'Español' },
             { value: 'en', label: 'English' }
           ]}

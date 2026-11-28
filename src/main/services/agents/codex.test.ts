@@ -225,7 +225,7 @@ describe('CodexRunner', () => {
     const r = await collect(runner(cli).run(task()))
     expect(r.error).toBeUndefined()
     expect(cli.arguments).toEqual([
-      'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--color', 'never',
+      'exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--color', 'never',
       '--sandbox', 'read-only', '--model', 'gpt-5',
       '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
       '-c', 'features.shell_tool=false', '-c', 'features.unified_exec=false', '-c', 'features.multi_agent=false',
@@ -269,6 +269,7 @@ describe('CodexRunner', () => {
       }
       expect(args.some((a) => a.startsWith('tools.view_image='))).toBe(false)
       expect(args).toContain('--ignore-user-config')
+      expect(args).not.toContain('--ephemeral')
       for (const bad of ['--dangerously-bypass-approvals-and-sandbox', '--yolo', 'danger-full-access', 'workspace-write']) expect(args).not.toContain(bad)
       expect(args).toContain(`web_search="${web ? 'live' : 'disabled'}"`)
     }
@@ -292,12 +293,19 @@ describe('CodexRunner', () => {
     }
   })
 
-  it('esfuerzo de razonamiento y extras', async () => {
+  it('esfuerzo de razonamiento, ventana máxima y extras', async () => {
     const cli = new FakeCLI(makeTempDir(), { stdout: successOutput() })
-    await collect(runner(cli, { reasoningEffort: 'high', extraArguments: ['--oss'], extraEnvironment: { MI: 'x' } }).run(task()))
+    await collect(runner(cli, { reasoningEffort: 'high', contextWindow: 872_000, extraArguments: ['--oss'], extraEnvironment: { MI: 'x' } }).run(task()))
     expect(cli.arguments).toContain('model_reasoning_effort="high"')
+    expect(cli.arguments).toContain('model_context_window=872000')
+    expect(cli.arguments).toContain('model_auto_compact_token_limit=828400')
     expect(cli.arguments.slice(-2)).toEqual(['--oss', '-'])
     expect(cli.environment.MI).toBe('x')
+
+    const custom = new FakeCLI(makeTempDir(), { stdout: successOutput() })
+    await collect(runner(custom, { contextWindow: 872_000, autoCompactTokenLimit: 800_000 }).run(task()))
+    expect(custom.arguments).toContain('model_context_window=872000')
+    expect(custom.arguments).toContain('model_auto_compact_token_limit=800000')
   })
 
   it('el esfuerzo guardado se envía y no pasa a otro modelo pedido', async () => {

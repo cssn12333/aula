@@ -1,0 +1,19 @@
+{
+  "hello": "把你的课堂笔记变成专属课程。",
+  "helloBody": "我是 Aula。把笔记、PPT 课件或一个主题交给我，我会为你生成考前课程、练习题和记忆闪卡，然后陪你一起学。",
+  "name": "怎么称呼你？",
+  "namePlaceholder": "你的名字（可选）",
+  "start": "开始",
+  "aiTitle": "选择你的 AI",
+  "aiBody": "我已经扫描了这台电脑上可用的 AI。如果不确定，保持我推荐的选项即可，之后随时可以更换。",
+  "later": "稍后再设",
+  "continue": "继续",
+  "platformTitle": "平时使用学校学习平台吗？",
+  "platformBody": "Canvas、Moodle、Classroom、Blackboard… 只需登录一次，Aula 就能同步你的考试日期与课件资料（可选）。",
+  "platformSkip": "我不用这些平台",
+  "doneTitle": "准备就绪",
+  "doneBody": "新建一门自己的课程，或先打开示例课程体验一下。",
+  "create": "创建我的第一门课程",
+  "explore": "打开示例课程",
+  "step": "第 {{n}} / {{total}} 步"
+}

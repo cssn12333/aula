@@ -82,10 +82,13 @@ afterEach(() => {
 afterAll(() => cleanupTempDirs())
 
 describe('CodexAccount', () => {
-  it('el catálogo conserva los esfuerzos exactos de la CLI (también «ultra»)', () => {
-    const models = parseCodexModels(JSON.parse('{"models":[{"slug":"gpt-6.1-sol","supported_reasoning_levels":[{"effort":"low"},{"effort":"xhigh"},{"effort":"ultra"}],"default_reasoning_level":"low"}]}'))
+  it('el catálogo conserva los esfuerzos exactos de la CLI (también «ultra») y usa max_context_window', () => {
+    const models = parseCodexModels(JSON.parse('{"models":[{"slug":"gpt-6.2-astra","context_window":272000,"max_context_window":872000,"effective_context_window_percent":95,"supported_reasoning_levels":[{"effort":"low"},{"effort":"xhigh"},{"effort":"ultra"}],"default_reasoning_level":"low"},{"slug":"gpt-legacy","context_window":200000}]}'))
     expect(models[0].reasoningEfforts).toEqual(['low', 'xhigh', 'ultra'])
     expect(models[0].defaultEffort).toBe('low')
+    expect(models[0].contextLength).toBe(872_000)
+    expect(models[0].effectiveContextPercent).toBe(95)
+    expect(models[1].contextLength).toBe(200_000)
     const openCode = parseOpenCodeModels('provider/model\n{\n"variants": {"low": {}, "max": {}},\n"limit": {"context": 64000}\n}\nprovider/plain\n')
     expect(openCode[0].reasoningEfforts).toEqual(['low', 'max'])
     expect(openCode[0].contextLength).toBe(64_000)

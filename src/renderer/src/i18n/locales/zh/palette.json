@@ -1,0 +1,35 @@
+{
+  "inCourses": "在你的课程中",
+  "searching": "正在搜索课程…",
+  "page": "第 {{page}} 页",
+  "groups": {
+    "study": "学习",
+    "actions": "操作",
+    "navigate": "前往",
+    "courses": "课程",
+    "tools": "工具",
+    "appearance": "外观"
+  },
+  "kinds": {
+    "lesson": "课程",
+    "exercise": "练习",
+    "glossary": "术语表",
+    "formula": "公式",
+    "material": "资料"
+  },
+  "actions": {
+    "importCourse": "导入课程 (.aulapack)",
+    "memory": "Aula 记住了什么",
+    "themeDark": "深色模式",
+    "themeLight": "浅色模式",
+    "cursorSystem": "使用系统光标",
+    "cursorSun": "使用太阳光标"
+  },
+  "study": {
+    "continue": "继续今日计划",
+    "review": "复习 {{course}}",
+    "exam": "模拟考试：{{course}}",
+    "materials": "向 {{course}} 添加资料",
+    "ask": "向 Aula 提问"
+  }
+}

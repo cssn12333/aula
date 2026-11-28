@@ -141,10 +141,10 @@ function labelFor(preset: ProviderPreset | undefined, stored: AIProviderConfig |
   return own || stored?.id || preset?.id || ''
 }
 
-/** Niveles de razonamiento por modelo del catálogo guardado (los publica la API y mandan sobre la lista conocida). */
+/** Niveles de razonamiento por modelo del catálogo guardado (los publica la API o una CLI y mandan sobre la lista conocida). */
 function catalogReasoning(provider: ProviderConfig): Record<string, ReasoningCapabilities> | undefined {
   const catalog = cachedCatalog(provider)
-  if (!catalog || catalog.source !== 'api') return undefined
+  if (!catalog || (catalog.source !== 'api' && catalog.source !== 'cli')) return undefined
   const out: Record<string, ReasoningCapabilities> = {}
   for (const m of [...catalog.models, ...catalog.popular, ...catalog.free]) if (m.reasoningCapabilities) out[m.id] = m.reasoningCapabilities
   return Object.keys(out).length ? out : undefined

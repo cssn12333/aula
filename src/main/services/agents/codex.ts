@@ -256,6 +256,10 @@ export function codexUsage(json: unknown): Usage {
 export interface CodexOptions {
   /** Esfuerzo de razonamiento (`low`, `medium`, `high`…). */
   reasoningEffort?: string
+  /** Ventana de contexto máxima que se solicita a la CLI. */
+  contextWindow?: number
+  /** Umbral de tokens tras el que la CLI autocompacta la conversación. */
+  autoCompactTokenLimit?: number
   /** Argumentos extra, antes del `-` final. */
   extraArguments?: string[]
   extraEnvironment?: Record<string, string>
@@ -263,7 +267,7 @@ export interface CodexOptions {
   prepareExecutable?: (executable: string, progress: (p: TransferProgress) => void, signal: AbortSignal) => Promise<string>
 }
 
-export const CODEX_OPTIONAL_FLAGS = new Set(['--ignore-user-config', '--ignore-rules', '--ephemeral', '--color'])
+export const CODEX_OPTIONAL_FLAGS = new Set(['--ignore-user-config', '--ignore-rules', '--color'])
 
 /** Por encima de esto el prompt de sistema se antepone al prompt (por stdin) en vez de ir en la línea de órdenes. */
 export const CODEX_MAX_INLINE_SYSTEM_BYTES = isWindows ? 8_000 : 150_000
@@ -275,7 +279,6 @@ export function codexArguments(task: AgentTask, config: CLIAgentConfig, options:
     args.push(flag)
     if (value !== undefined) args.push(value)
   }
-  addOptional('--ephemeral')
   addOptional('--ignore-user-config')
   addOptional('--ignore-rules')
   addOptional('--color', 'never')
@@ -294,6 +297,14 @@ export function codexArguments(task: AgentTask, config: CLIAgentConfig, options:
   override('model_reasoning_summary', toml('auto'))
   const effort = options.reasoningEffort ?? savedEffort(config, model)
   if (effort) override('model_reasoning_effort', toml(effort))
+  if (options.contextWindow && options.contextWindow > 0) {
+    const maxCtx = Math.trunc(options.contextWindow)
+    const compact = options.autoCompactTokenLimit && options.autoCompactTokenLimit > 0
+      ? Math.trunc(options.autoCompactTokenLimit)
+      : Math.floor(maxCtx * 0.95)
+    override('model_context_window', String(maxCtx))
+    override('model_auto_compact_token_limit', String(compact))
+  }
   if (task.system && Buffer.byteLength(task.system, 'utf8') <= CODEX_MAX_INLINE_SYSTEM_BYTES) override('developer_instructions', toml(task.system))
   args.push(...codexMCPOverrides(task.mcpServers ?? []))
   args.push(...(options.extraArguments ?? []))

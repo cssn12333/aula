@@ -10,7 +10,7 @@ import { getMainWindow } from './window'
 import { reveal } from './visibility'
 import { AULA_COPYRIGHT } from '@shared/legal'
 
-type Lang = 'es' | 'en'
+type Lang = 'es' | 'en' | 'zh'
 
 const TEXT = {
   es: {
@@ -32,15 +32,27 @@ const TEXT = {
     window: 'Window', minimize: 'Minimize', zoom: 'Zoom', front: 'Bring All to Front',
     help: 'Help', report: 'Report a Problem…', logs: 'Show Logs', data: 'Show Data Folder', support: 'Support Aula…',
     legal: 'Free software under the GNU AGPL v3 · No warranty'
+  },
+  zh: {
+    about: '关于 青笺 (Qingjian)', settings: '设置…', services: '服务', hide: '隐藏青笺', hideOthers: '隐藏其他', showAll: '全部显示', quit: '退出青笺',
+    file: '文件', newCourse: '新建课程…', importCourse: '导入课程…', close: '关闭窗口',
+    edit: '编辑', undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', pasteMatch: '粘贴并匹配样式', del: '删除', selectAll: '全选', find: '搜索青笺…',
+    view: '视图', sidebar: '显示或隐藏侧边栏', zoomIn: '放大', zoomOut: '缩小', zoomReset: '实际大小', fullscreen: '全屏', reload: '重新加载', devtools: '开发者工具',
+    go: '前往', home: '今日', chat: '青笺对话', calendar: '日历', tools: '工具', documents: '文档', inbox: '动态', stats: '统计', back: '后退', forward: '前进', ask: '向青笺提问',
+    window: '窗口', minimize: '最小化', zoom: '缩放', front: '前置全部窗口',
+    help: '帮助', report: '报告问题…', logs: '打开日志文件夹', data: '打开数据文件夹', support: '支持原作 Aula / 青笺…',
+    legal: '基于 luumlabs/aula 的 GNU AGPL v3 自由软件 · 不附带任何担保'
   }
 } as const
 
 const ISSUES_URL = 'https://github.com/luumlabs/aula/issues/new/choose'
 
-/** Idioma del menú: el de los ajustes o, con «sistema», el del sistema si es español. */
+/** Idioma del menú: el de los ajustes o, con «sistema», el del sistema si es español o chino. */
 export function menuLanguage(pref: string, locale: string): Lang {
-  if (pref === 'es' || pref === 'en') return pref
-  return locale.toLowerCase().startsWith('es') ? 'es' : 'en'
+  if (pref === 'es' || pref === 'en' || pref === 'zh') return pref
+  const l = locale.toLowerCase()
+  if (l.startsWith('zh')) return 'zh'
+  return l.startsWith('es') ? 'es' : 'en'
 }
 
 function send(command: AppCommand): void {

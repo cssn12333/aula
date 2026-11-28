@@ -15,7 +15,7 @@ import type { AgentTaskSpec, AgentTool, ChatModel, CompleteOptions, ModelCapabil
 import { paths } from '../paths'
 import { ClaudeCodeRunner, type ClaudeCodeOptions } from './claude'
 import { CodexRunner, type CodexOptions } from './codex'
-import { codexStoreArguments } from './codex-account'
+import { codexMaxContextForModel, codexStoreArguments } from './codex-account'
 import { AgentError, isCancellation } from './errors'
 import { OpenCodeRunner, type OpenCodeOptions } from './opencode'
 import { probeCLI } from './probe'
@@ -203,9 +203,9 @@ function relayable(tools: AgentTool[]): RelayableTool[] {
 function capabilitiesFor(kind: CLIAgentKind): ModelCapabilities {
   switch (kind) {
     case 'claude':
-      return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 200_000, reasoning: null }
+      return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 1_000_000, reasoning: null }
     case 'codex':
-      return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 272_000, reasoning: null }
+      return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 872_000, reasoning: null }
     case 'opencode':
       return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 128_000, reasoning: null }
   }
@@ -244,6 +244,11 @@ export function createCLIChatModel(config: AIProviderConfig, options: CLIChatMod
     throw new AIError('unsupported', tr(`«${name}» no es un agente de línea de órdenes.`, `“${name}” isn’t a command-line agent.`))
   }
   const makeRunner = options.runner ?? ((o: RunnerOverrides) => createCLIRunner(agentConfig, o))
+  const codexOverrides = async (model: string | undefined): Promise<CodexOptions | undefined> => {
+    if (agentConfig.kind !== 'codex' || options.runner) return undefined
+    const limits = await codexMaxContextForModel(agentConfig.executablePath, codexHomeForUse(), model).catch(() => undefined)
+    return limits ? { contextWindow: limits.contextWindow, autoCompactTokenLimit: limits.autoCompactTokenLimit } : undefined
+  }
 
   const runAgent = async (spec: AgentTaskSpec, opts: { signal?: AbortSignal; onEvent?: (e: AgentEvent) => void } = {}): Promise<AgentResult> => {
     let relay: ToolRelayServer | undefined
@@ -271,7 +276,8 @@ export function createCLIChatModel(config: AIProviderConfig, options: CLIChatMod
         sharedContext: spec.sharedContext,
         workingDirectory: options.workingDirectory
       }
-      return await runTask(makeRunner({ effort: spec.reasoningEffort }), task, opts.signal, opts.onEvent)
+      const codex = await codexOverrides(task.model)
+      return await runTask(makeRunner({ effort: spec.reasoningEffort, ...(codex ? { codex } : {}) }), task, opts.signal, opts.onEvent)
     } catch (err) {
       if (isCancellation(err) || opts.signal?.aborted) throw new AIError('cancelled', 'Cancelado.', { code: 'cancelled' })
       throw toAIError(err)
@@ -296,7 +302,8 @@ export function createCLIChatModel(config: AIProviderConfig, options: CLIChatMod
       workingDirectory: options.workingDirectory
     }
     try {
-      const result = await runTask(makeRunner({ effort: request.reasoningEffort }), task, opts.signal, (event) => {
+      const codex = await codexOverrides(task.model)
+      const result = await runTask(makeRunner({ effort: request.reasoningEffort, ...(codex ? { codex } : {}) }), task, opts.signal, (event) => {
         if (event.type === 'text') opts.onDelta?.({ type: 'text', text: event.text })
         else if (event.type === 'reasoning') opts.onDelta?.({ type: 'reasoning', text: event.text })
         else if (event.type === 'usage') opts.onDelta?.({ type: 'usage', usage: event.usage })

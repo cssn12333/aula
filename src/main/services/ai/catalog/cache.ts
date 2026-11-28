@@ -86,6 +86,11 @@ export function cachedCatalog(config: ProviderConfig): ModelCatalog | null {
   return c && c.signature === signatureOf(config) ? c.catalog : null
 }
 
+/** Guarda un catálogo (por ejemplo, de una CLI) en caché para reutilizar modelos y niveles de razonamiento. */
+export function cacheProviderCatalog(config: ProviderConfig, catalog: ModelCatalog): void {
+  writeCache(config.id, { schema: 1, signature: signatureOf(config), catalog })
+}
+
 /** Para pruebas. */
 export function clearCatalogMemory(): void {
   memory.clear()

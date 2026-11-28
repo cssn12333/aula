@@ -8,11 +8,13 @@ import { invalidKeyCharactersMessage, validateAPIKey } from '@shared/ai/apiKey'
 import { checkCustomBaseURL } from '@shared/ai/customProvider'
 import { pick, tr } from '@shared/ai/i18n'
 import { settingsPath } from '@shared/settings/sections'
-import { reasoningLevelName } from '@shared/ai/reasoning'
+import { knownReasoningCapabilities, reasoningCaps, reasoningLevelName } from '@shared/ai/reasoning'
 import type { RpcErrorInfo } from '@shared/ipc'
 import { getSettings, updateSettings } from '../settings'
 import { invalidArgs, toErrorInfo } from '../errors'
 import { billingFor, costMeter, costsView, withAIUse, isAIUsePurpose, type AIUsePurpose } from '../costs'
+import { cliModelCatalog } from '../agents/catalogs'
+import { cliKindForProvider, codexHomeForUse } from '../agents/provider'
 import { AIError, isCancellation } from './errors'
 import type { ChatModel } from './model'
 import { resolveDeps, type ProviderDeps } from './providers/base'
@@ -21,7 +23,7 @@ import { missingKeyError, unreadableSecretError } from './providers/keys'
 import { openAIListModels, openAIPing } from './providers/openai'
 import { anthropicListModels, anthropicPing } from './providers/anthropic'
 import { baseURLParts } from './http/endpoints'
-import { providerCatalog } from './catalog/cache'
+import { cachedCatalog, cacheProviderCatalog, CATALOG_TTL_MS, providerCatalog } from './catalog/cache'
 import { KNOWN_MODELS } from './catalog/catalogs'
 import { presetById } from './presets'
 import {
@@ -334,12 +336,11 @@ export async function aiChoices(opts: ServiceOptions = {}): Promise<AIProviderVi
 
 const CHOICE_FIELDS: readonly string[] = ['providerId', 'model', 'reasoning', 'activate']
 
-/** ¿Es un modelo que el selector ofrece para este proveedor? El de ahora, los conocidos del preset o, en el servicio
- *  propio, los que lista el servicio. */
+/** ¿Es un modelo que el selector ofrece para este proveedor? El de ahora, los conocidos del preset o los de su catálogo. */
 async function offersModel(s: ProviderState, model: string, opts: ServiceOptions): Promise<boolean> {
   if (model === modelShown(s)) return true
   if (modelChoices(s, '')?.models.some((m) => m.id === model)) return true
-  if (s.group !== 'custom') return false
+  if (s.group !== 'custom' && !isRegisteredKind(s.kind) && s.kind !== 'ollama' && s.kind !== 'lmstudio') return false
   try {
     return (await providerModels(s.id, false, opts)).models.some((m) => m.id === model)
   } catch {
@@ -375,10 +376,37 @@ export async function chooseAI(raw: unknown, opts: ServiceOptions = {}): Promise
 
 // MARK: Modelos y prueba
 
-/** Catálogo de modelos de un proveedor (de la API, de la copia guardada o los conocidos). Aprende los precios publicados. */
+/** Catálogo de modelos de un proveedor (de la API, de la CLI, de la copia guardada o los conocidos). Aprende los precios publicados. */
 export async function providerModels(providerId: unknown, refresh = false, opts: ServiceOptions = {}): Promise<ModelCatalogView> {
   const e = entryOrThrow(providerId, opts)
   if (isRegisteredKind(e.kind) || !isKindSupported(e.kind)) {
+    const cliKind = isRegisteredKind(e.kind) ? cliKindForProvider(e.kind) : undefined
+    if (cliKind) {
+      const cached = !refresh ? cachedCatalog(e.provider) : null
+      if (cached && cached.source === 'cli' && Date.now() - cached.fetchedAt < CATALOG_TTL_MS && cached.models.length) {
+        return cached
+      }
+      const cliModels = await cliModelCatalog(cliKind, e.provider.executable, cliKind === 'codex' ? codexHomeForUse() : undefined)
+      if (cliModels.length) {
+        const models = cliModels.map((m) => {
+          const caps = m.reasoningEfforts?.length
+            ? reasoningCaps(m.reasoningEfforts, m.defaultEffort)
+            : knownReasoningCapabilities(m.id, { kind: e.kind })
+          return {
+            id: m.id,
+            ...(m.displayName ? { displayName: m.displayName } : {}),
+            ...(m.contextLength !== undefined ? { contextLength: m.contextLength } : {}),
+            ...(m.supportsTools !== undefined ? { supportsTools: m.supportsTools } : {}),
+            ...(m.supportsVision !== undefined ? { supportsVision: m.supportsVision } : {}),
+            isFree: m.isFree ?? false,
+            ...(caps ? { reasoningCapabilities: caps } : {})
+          }
+        })
+        const catalog: ModelCatalogView = { models, popular: [], free: [], fetchedAt: Date.now(), source: 'cli' }
+        cacheProviderCatalog(e.provider, catalog)
+        return catalog
+      }
+    }
     const states = await listAvailableProviders(aiSettings(), { deps: opts.deps, refresh })
     const s = states.find((x) => x.id === e.id)
     const ids = s?.models ?? []

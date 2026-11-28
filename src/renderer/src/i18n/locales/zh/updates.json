@@ -1,0 +1,53 @@
+{
+  "notice": {
+    "ready": "版本 {{version}} 已就绪",
+    "restart": "重启以更新",
+    "manual": "版本 {{version}} 尚未安装",
+    "why": "查看原因",
+    "download": "新版本 {{version}} 已发布",
+    "how": "查看安装方法",
+    "dismiss": "不再提醒此版本"
+  },
+  "status": {
+    "checking": "正在检查新版本…",
+    "upToDate": "已是最新版本。",
+    "downloading": "正在下载版本 {{version}}… {{percent}}%",
+    "verifying": "正在校验版本 {{version}}…",
+    "ready": "版本 {{version}} 已下载就绪：重启时（或下次退出 Aula 时）将自动安装。",
+    "updatedFrom": "Aula 已从版本 {{from}} 更新至此版本。"
+  },
+  "available": {
+    "translocated": "新版本已发布（{{version}}）。若要让 Aula 自动更新，请先将它移至“应用程序”文件夹并从那里打开。",
+    "readOnly": "新版本已发布（{{version}}），但 Aula 对当前所在目录没有写入权限。请将其移到可写文件夹，或请管理员安装新版。",
+    "failedBefore": "版本 {{version}} 自动安装失败。请从官网重新下载或再试一次。",
+    "package": "新版本已发布（{{version}}）。由于你通过安装包（.deb）安装，不支持应用内自更新，请下载新安装包按原方式安装。"
+  },
+  "error": {
+    "offline": "当前无网络连接，暂无法检查更新，Aula 稍后会再试。",
+    "unavailable": "未找到可供下载的已发布版本，Aula 稍后会再试。",
+    "corrupt": "版本 {{version}} 的下载文件已损坏并被丢弃，当前版本未受影响。",
+    "signature": "Aula 无法验证版本 {{version}} 的完整性签名，因此未予安装，当前版本保持不变。除非项目方另有公告，否则请勿手动安装。",
+    "permission": "Aula 在当前目录没有自动更新权限。请手动下载新版安装包完成安装。",
+    "disk": "磁盘空间不足，无法安装新版本。请清理空间后重新检查。",
+    "install": "版本 {{version}} 安装失败。你仍在使用 {{current}}，功能一切正常。",
+    "unknown": "暂无法更新，Aula 稍后会再试。",
+    "offlineDownload": "下载版本 {{version}} 时网络中断，Aula 稍后会再试。",
+    "system": "版本 {{version}} 需要更新版本的 macOS，当前未安装，你仍在使用 {{current}}。"
+  },
+  "unsupported": {
+    "dev": "当前为本地开发构建版，不会自动更新。",
+    "package": "此版本 Aula 不支持自动更新，请前往项目主页获取新版。",
+    "other": "当前版本不支持自动更新。"
+  },
+  "actions": {
+    "check": "检查更新",
+    "restart": "重启并更新",
+    "download": "下载",
+    "retry": "重试",
+    "notes": "更新日志"
+  },
+  "notes": {
+    "title": "版本 {{version}} 更新内容",
+    "close": "关闭"
+  }
+}

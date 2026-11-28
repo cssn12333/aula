@@ -4,11 +4,12 @@
 // ejercicio no hay sugerencias de ortografía (darían la respuesta). La plantilla es pura: window.ts la abre.
 import type { MenuItemConstructorOptions } from 'electron'
 
-type Lang = 'es' | 'en'
+type Lang = 'es' | 'en' | 'zh'
 
 const TEXT = {
   es: { copy: 'Copiar', cut: 'Cortar', paste: 'Pegar', selectAll: 'Seleccionar todo', lookUp: 'Consultar', translate: 'Traducir', search: 'Buscar en la web', copyLink: 'Copiar enlace' },
-  en: { copy: 'Copy', cut: 'Cut', paste: 'Paste', selectAll: 'Select All', lookUp: 'Look Up', translate: 'Translate', search: 'Search the web', copyLink: 'Copy Link' }
+  en: { copy: 'Copy', cut: 'Cut', paste: 'Paste', selectAll: 'Select All', lookUp: 'Look Up', translate: 'Translate', search: 'Search the web', copyLink: 'Copy Link' },
+  zh: { copy: '复制', cut: '剪切', paste: '粘贴', selectAll: '全选', lookUp: '查询', translate: '翻译', search: '网页搜索', copyLink: '复制链接' }
 } as const
 
 /** Lo que usa el menú de los `ContextMenuParams` de Electron. */

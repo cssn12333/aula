@@ -31,10 +31,10 @@ import { installServerCrashHandlers, isServerMode } from './services/remote/serv
 // la app instalada no abre la depuración remota (CDP): se sale antes de leer datos, sesiones o cookies
 const debugSwitch = refusedDebugSwitch(app.isPackaged, (s) => app.commandLine.hasSwitch(s), isAuditBuild())
 if (debugSwitch) {
-  process.stderr.write(`Aula: --${debugSwitch} no está permitido en la app instalada (not allowed in the installed app)\n`)
+  process.stderr.write(`Qingjian: --${debugSwitch} no está permitido en la app instalada (not allowed in the installed app)\n`)
   app.exit(1)
 }
-app.setName('Aula')
+app.setName('Qingjian')
 // Aula como servidor (`--server`): sin ventana ni escritorio; se usa desde los dispositivos por la red privada. Sin GPU (no
 // hay pantalla) y sin actualizarse sola (un servidor se actualiza con su imagen o su paquete).
 const serverMode = isServerMode()
@@ -53,8 +53,8 @@ if (serverMode) {
 }
 // los servicios no importan Electron: así saben si es la app instalada (sin atajos de desarrollo)
 setPackaged(app.isPackaged)
-// Carpeta de datos: la misma que la app Swift (~/Library/Application Support/Aula) o $AULA_HOME.
-const dataRoot = process.env.AULA_HOME || join(app.getPath('appData'), 'Aula')
+// Carpeta de datos: Qingjian 独立数据目录（或环境变量 AULA_HOME）.
+const dataRoot = process.env.AULA_HOME || join(app.getPath('appData'), 'Qingjian')
 app.setPath('userData', dataRoot)
 setDataRoot(dataRoot)
 // una sola instancia: la segunda solo avisa a la primera (y nunca toca la carpeta de datos)
@@ -64,21 +64,23 @@ let wipe: WipeResult | null = null
 if (primaryInstance) applyPendingWipe(dataRoot, { onResult: (r) => { wipe = r } })
 // El perfil de Chromium (cookies de las plataformas, cachés) va en su propia subcarpeta.
 app.setPath('sessionData', paths.browserData())
-// Fechas y horas nativas (<input type="date">, «mm/dd/aaaa») en el idioma elegido en Aula, no en el del sistema
+// Fechas y horas nativas (<input type="date">, «mm/dd/aaaa») en el idioma elegido en Qingjian, no en el del sistema
 // (se aplica al arrancar: un cambio de idioma se nota en ellas tras reiniciar).
 const chosenLanguage = readJSON<{ general?: { language?: unknown } }>(paths.settings())?.general?.language
-if (chosenLanguage === 'es' || chosenLanguage === 'en') app.commandLine.appendSwitch('lang', chosenLanguage === 'es' ? 'es-ES' : 'en-US')
+if (chosenLanguage === 'es' || chosenLanguage === 'en' || chosenLanguage === 'zh') {
+  app.commandLine.appendSwitch('lang', chosenLanguage === 'es' ? 'es-ES' : chosenLanguage === 'zh' ? 'zh-CN' : 'en-US')
+}
 
 electronLog.transports.file.resolvePathFn = () => join(paths.logs(), 'main.log')
 electronLog.transports.file.maxSize = 2 * 1024 * 1024
 log.setSink((level, ...args) => electronLog[level](...args))
 logWipe(wipe)
 
-/** La caché de electron-updater (`updaterCacheDirName: aula-updater`), donde deja las descargas. */
+/** La caché de electron-updater (`updaterCacheDirName: qingjian-updater`), donde deja las descargas. */
 function updaterCacheDir(): string {
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'aula-updater')
-  if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'aula-updater')
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'aula-updater')
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'qingjian-updater')
+  if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'qingjian-updater')
+  return join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'qingjian-updater')
 }
 
 function logWipe(r: WipeResult | null): void {

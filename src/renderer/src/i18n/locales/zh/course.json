@@ -1,0 +1,313 @@
+{
+  "tabs": {
+    "overview": "概览",
+    "learn": "学习",
+    "review": "复习",
+    "exam": "模拟考",
+    "materials": "资料"
+  },
+  "studyNow": "立即学习",
+  "refineMenu": "让 Aula 调整课程…",
+  "examLine_one": "{{date}} 考试 · 还剩 {{count}} 天",
+  "examLine_other": "{{date}} 考试 · 还剩 {{count}} 天",
+  "examLineTomorrow": "明天考试 · {{date}}",
+  "examLineToday": "今天 {{time}} 考试",
+  "readiness": "预估分数",
+  "now": "下一步推荐",
+  "nowDetail": "约 {{minutes}} 分钟，按提分幅度优先排序",
+  "nowEmpty": "这门课今天的计划都完成了，也可以在课程导图里挑个专题复习。",
+  "examCard": "考试信息",
+  "date": "日期",
+  "duration": "时长",
+  "points": "总分",
+  "aids": "允许工具",
+  "notes": "老师划的重点",
+  "map": "课程知识图谱",
+  "masteryUnseen": "尚未学习",
+  "masteryOf": "掌握度 {{pct}}",
+  "minutes_one": "{{count}} 分钟",
+  "minutes_other": "{{count}} 分钟",
+  "glossary": "术语表",
+  "formulas": "公式速查表",
+  "searchGlossary": "搜索术语表",
+  "noGlossary": "这门课还没有生成术语表。",
+  "noFormulas": "这门课还没有生成公式表。",
+  "notFound": "未找到该课程",
+  "notFoundBody": "可能已被删除或移动。",
+  "noExam": "暂无考试日期",
+  "daysUntil_one": "天后考试",
+  "daysUntil_other": "天后考试",
+  "export": "导出课程",
+  "terms_one": "{{count}} 条术语",
+  "terms_other": "{{count}} 条术语",
+  "edit": {
+    "title": "编辑课程",
+    "name": "名称",
+    "subject": "学科",
+    "code": "课程代码",
+    "color": "颜色",
+    "icon": "图标",
+    "selfPaced": "按自己节奏学，不设考试",
+    "selfPacedHint": "Aula 将不设截止日期安排学习。",
+    "examTitle": "考试",
+    "examDate": "考试日期",
+    "defaultExam": "考试",
+    "saved": "课程已更新",
+    "failed": "保存失败",
+    "categories": {
+      "general": "通用",
+      "math": "数学",
+      "science": "理工科学",
+      "health": "医学健康",
+      "humanities": "人文",
+      "languages": "语言",
+      "society": "社科",
+      "technology": "工程与技术",
+      "arts": "艺术"
+    }
+  },
+  "exportDialog": {
+    "title": "导出课程",
+    "body": "保存为 .aulapack 文件，方便在其他电脑打开或分享给同学。",
+    "progress": "包含我的学习进度",
+    "progressHint": "包括你的做题记录、闪卡进度、笔记和高亮批注。",
+    "action": "导出…",
+    "done": "课程已导出",
+    "failed": "导出失败"
+  },
+  "deleteDialog": {
+    "title": "删除“{{title}}”？",
+    "body": "课程本体、导入的资料以及你在这门课里的进度将被全部删除，无法恢复。",
+    "done": "已删除“{{title}}”",
+    "failed": "删除失败"
+  },
+  "history": {
+    "title": "Aula 的修改记录",
+    "body": "记录了 Aula 对这门课做的每次改动（建课时、你让它增改时、或在对话里调整时），每一步都可以撤销。",
+    "empty": "Aula 还没有修改过这门课程。",
+    "undo": "撤销",
+    "undone": "已撤销修改",
+    "wasUndone": "已撤销",
+    "failed": "撤销失败",
+    "more_one": "另有 {{count}} 处改动",
+    "more_other": "另有 {{count}} 处改动",
+    "confirmTitle": "撤销这些修改？",
+    "alsoUndo_one": "之后 Aula 对同一文件的 {{count}} 处改动也会一并撤销。",
+    "alsoUndo_other": "之后 Aula 对同一文件的 {{count}} 处改动也会一并撤销。",
+    "conflicts_one": "你之后手动修改过的 {{count}} 处内容会原样保留。",
+    "conflicts_other": "你之后手动修改过的 {{count}} 处内容会原样保留。",
+    "kinds": {
+      "chat": "与 Aula 对话",
+      "tutor": "导师",
+      "pipeline": "课程创建",
+      "automation": "自动化任务",
+      "memory": "记忆",
+      "undo": "撤销",
+      "other": "其他"
+    }
+  },
+  "changes": {
+    "title": "让 Aula 调整课程",
+    "body": "告诉它想改哪里或加什么内容。AI 团队会在后台完成修改并校验每道练习题。",
+    "undoHint": "之后可以在“Aula 的修改记录”里撤销。",
+    "send": "提交修改请求",
+    "where": "作用于哪里？",
+    "wholeCourse": "整门课程",
+    "placeholder": "例如：根据历年真题补充更难的计算大题，或加一节波特图与相位裕度专题…",
+    "materials": "补充资料（可选）",
+    "materialsHint": "需要一并参考的笔记、PPT 或历年真题。",
+    "addFiles": "添加文件",
+    "failed": "无法启动修改",
+    "filesFailed": "无法读取文件",
+    "chip": {
+      "harder": "加难度",
+      "simpler": "讲通俗点",
+      "example": "加例题",
+      "cards": "多加闪卡",
+      "mistake": "纠错",
+      "lesson": "新增一节"
+    },
+    "suggest": {
+      "harder": "补充难度更高、贴近真题水平的练习题。",
+      "simpler": "用更浅显的语言重讲一遍，推导步子放慢一点。",
+      "example": "增加一道分步详细解析的典型例题。",
+      "cards": "针对核心必考概念多补充几张闪卡。",
+      "mistake": "我发现了一处错误：",
+      "lesson": "新增一节课程专门讲："
+    }
+  },
+  "freshReadiness": "练完第一个专题后就会显示你的预估成绩，之后每做一道题都会动态更新。",
+  "selfPaced": "按自己节奏学习：Aula 不设截止日期。",
+  "addExamDate": "添加考试日期",
+  "failure": {
+    "status": {
+      "failed": "创建课程失败",
+      "stopped": "在生成任何专题前就已停止",
+      "limit": "因达到用量限制而暂停",
+      "building": "Aula 正在创建这门课程"
+    },
+    "title": {
+      "failed": "课程未能创建成功",
+      "stopped": "课程里还没有任何专题",
+      "limit": "在用量限制处暂停",
+      "building": "专题尚未生成",
+      "quota": "AI 额度已用尽"
+    },
+    "reason": {
+      "auth": "Aula 当前使用的 AI 尚未登录，无法开始编写。请先登录（见“设置 → 你的 AI”）后再重试。",
+      "network": "Aula 连不上 AI：当前没有网络或服务端无响应。请检查网络后重试。",
+      "notInstalled": "本机未安装 Aula 当前选用的 AI 工具。请先安装或在“设置 → 你的 AI”里切换模型。",
+      "timeout": "AI 响应超时并已终止，通常重试一次即可解决。",
+      "limit": "课程还没写完就触发了 AI 用量限额。已生成内容不会丢失，额度恢复后可继续。",
+      "noMaterial": "缺少生成课程的依据：请补充资料、填写考点范围或允许联网检索。",
+      "other": "Aula 在准备课程时发生错误，尚未写入任何专题。你可以沿用刚才的设置直接重试。",
+      "stopped": "创建已暂停（你手动停止或关闭了 Aula）。已生成部分都还在，可从断点继续。",
+      "quota": "尚未写出任何专题就触发了余额或额度耗尽。请充值或切换模型后重试。"
+    },
+    "buildingBody": "写好的专题会立刻显示在这里。你可以在监视器中实时查看 AI 团队进度。",
+    "building": {
+      "title": "Aula 仍在创建这门课程",
+      "body": "已经写好的专题现在就能点开先学；其余章节、术语表、公式表和模拟考会在后台陆续完成。",
+      "progress": "已生成 {{pct}}"
+    },
+    "detail": "错误详情",
+    "retry": "重试",
+    "retryFailed": "无法重新启动",
+    "openLog": "打开生成日志",
+    "watch": "查看进度",
+    "delete": "删除课程",
+    "marker": {
+      "failed": "创建失败",
+      "stopped": "创建已停止",
+      "limit": "因限额暂停",
+      "building": "创建中…",
+      "buildingReady": "创建中 · 可先开始学",
+      "partial": "创建已暂停"
+    },
+    "request": {
+      "title": "重试将沿用以下配置",
+      "body": "使用完全相同的请求，无需重新上传资料。",
+      "materials": "资料",
+      "noMaterials": "无文件：仅依据主题（及联网搜索，如开启）",
+      "ai": "AI 模型",
+      "stopped": "停止位置",
+      "stoppedAt": "{{stage}} · {{time}}"
+    },
+    "partial": {
+      "title": {
+        "paused": "创建已在 {{pct}} 处暂停",
+        "failed": "创建在 {{pct}} 处因错误中止",
+        "limit": "创建在 {{pct}} 处触发用量限额",
+        "quota": "创建在 {{pct}} 处因额度不足暂停"
+      },
+      "body": "这门课程还没全部生成完：部分专题、术语表、公式表或模拟考可能尚未就绪。",
+      "resume": "继续生成",
+      "keep": "保留当前已有内容",
+      "kept": "完成：课程保持当前状态",
+      "quotaBody": "充值或切换模型后点“继续生成”，同时你可以先学已经写好的章节。"
+    },
+    "studyReady": "先学已就绪章节（{{n}}）",
+    "readyCount_one": "{{ready}} / {{count}} 个专题已就绪",
+    "readyCount_other": "{{ready}} / {{count}} 个专题已就绪",
+    "limit": {
+      "renewsAt": "额度预计在 {{time}} 左右恢复。",
+      "renewsOn": "额度预计在 {{day}} {{time}} 左右恢复。",
+      "renewed": "额度现在应该已经恢复，可以继续生成了。",
+      "switchProvider": "切换 AI 提供商",
+      "aiSettings": "AI 设置"
+    }
+  },
+  "research": {
+    "title": "网络检索详情"
+  },
+  "examTodayAt": "今天 {{time}}",
+  "examWasToday": "就是今天",
+  "examWasAgo_one": "{{count}} 天前",
+  "examWasAgo_other": "{{count}} 天前",
+  "examPastBody": "考得怎么样？偶尔短时复习能防止遗忘；之后 Aula 会按无截止日期的方式继续规划。",
+  "keepReviewing": "继续复习",
+  "addNextExam": "添加下一场考试",
+  "learn": {
+    "writing": "正在编写…",
+    "queued": "排队中",
+    "unwritten": "尚未编写",
+    "appendix": "公式表与术语表",
+    "continueHere": "从这里继续"
+  },
+  "overview": {
+    "gradeLine": "预估 {{low}}–{{high}} · 已学习大纲的 {{seen}}",
+    "gradeLineAll": "预估 {{low}}–{{high}} · 已学完整个大纲",
+    "rangeTip": "最可能得分区间：{{low}} 至 {{high}}"
+  },
+  "review": {
+    "today": "今日待复习：{{list}} · 约 {{minutes}} 分钟",
+    "cards_one": "{{count}} 张闪卡",
+    "cards_other": "{{count}} 张闪卡",
+    "mistakes_one": "{{count}} 道错题",
+    "mistakes_other": "{{count}} 道错题",
+    "cardsOf_one": "今日安排 {{fit}} 张（共 {{count}} 张闪卡）",
+    "cardsOf_other": "今日安排 {{fit}} 张（共 {{count}} 张闪卡）",
+    "mistakesOf_one": "今日安排 {{fit}} 道（共 {{count}} 道错题）",
+    "mistakesOf_other": "今日安排 {{fit}} 道（共 {{count}} 道错题）",
+    "practice_one": "{{count}} 道练习题",
+    "practice_other": "{{count}} 道练习题",
+    "start": "开始复习",
+    "nothing": "今天没有到期的复习任务。",
+    "nothingNew_one": "今天没有到期任务。还有 {{count}} 张新闪卡可以随时开始。",
+    "nothingNew_other": "今天没有到期任务。还有 {{count}} 张新闪卡可以随时开始。",
+    "cardsTitle": "闪卡",
+    "mistakesTitle": "错题本",
+    "practiceTitle": "按专题练习",
+    "decksDetail": "进度条代表你对每组闪卡的记忆牢固度",
+    "reviewCards": "复习闪卡",
+    "mixed": "综合混合刷题",
+    "right": "做对 {{n}} / {{m}}",
+    "showAll_one": "查看全部 {{count}} 项",
+    "showAll_other": "查看全部 {{count}} 项",
+    "showFewer": "收起"
+  },
+  "exam": {
+    "take": "开始模拟考试",
+    "continue": "继续模拟考试",
+    "line_one": "{{count}} 题 · {{minutes}} 分钟 · 满分 {{points}} 分",
+    "line_other": "{{count}} 题 · {{minutes}} 分钟 · 满分 {{points}} 分",
+    "lineReal_one": "{{count}} 题 · {{minutes}} 分钟 · 满分 {{points}} 分（按真题大题结构分节）",
+    "lineReal_other": "{{count}} 题 · {{minutes}} 分钟 · 满分 {{points}} 分（按真题大题结构分节）",
+    "past": "历史模考记录",
+    "none": "你还没有做过模拟考试。"
+  },
+  "materials": {
+    "add": "添加资料",
+    "dropHere": "拖入文件以添加到这门课程"
+  },
+  "colophon": {
+    "title": "生成信息",
+    "hybrid": "混合协作",
+    "hybridHint": "由多个模型按角色协同构建",
+    "viewRun": "查看生成日志",
+    "refine": "调整课程内容",
+    "tokens": "共 {{total}} tokens",
+    "tokensCached": "共 {{total}} tokens（缓存 {{cached}}）",
+    "verified_one": "已校验 {{count}} 项",
+    "verified_other": "已校验 {{count}} 项",
+    "fixed_one": "自动修复 {{count}} 项",
+    "fixed_other": "自动修复 {{count}} 项",
+    "flagged_one": "待复核 {{count}} 项",
+    "flagged_other": "待复核 {{count}} 项",
+    "depth": {
+      "quick": "快速生成",
+      "standard": "标准深度",
+      "deep": "深度精研"
+    },
+    "roles": {
+      "gatherer": "资料收集",
+      "reader": "资料阅读",
+      "planner": "大纲规划",
+      "author": "课程与习题编写",
+      "crossCutting": "术语表与模拟考",
+      "verifier": "独立校验",
+      "adjudicator": "终审把关",
+      "extender": "按需增补"
+    }
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "title": "学习统计",
+  "allCourses": "全部课程",
+  "pickCourse": "选择课程",
+  "loading": "正在加载学习统计",
+  "summary": {
+    "lead_one": "过去 12 周你共学习了 {{time}}（累计 {{days}} 天）。",
+    "lead_other": "过去 12 周你共学习了 {{time}}（累计 {{days}} 天）。",
+    "leadAccuracy_one": "过去 12 周你共学习了 {{time}}（累计 {{days}} 天），正确率 {{percent}}。",
+    "leadAccuracy_other": "过去 12 周你共学习了 {{time}}（累计 {{days}} 天），正确率 {{percent}}。",
+    "underMinute": "不到一分钟",
+    "streakBest": "当前已连续打卡 {{current}} 天（历史最佳：{{best}} 天）。",
+    "streakIsBest": "当前已连续打卡 {{current}} 天，刷新了个人最佳纪录。",
+    "streakOne": "今天是第 1 天：明天继续来打卡就能开启连胜。",
+    "bestOnly": "你的最佳连续学习纪录：{{best}} 天。"
+  },
+  "heat": {
+    "title": "学习坚持度",
+    "detail": "每日学习分钟数",
+    "less": "少",
+    "more": "多",
+    "cell": "{{date}}：{{minutes}}",
+    "cellNone": "{{date}}：未学习",
+    "cellExercises_one": "{{date}}：{{minutes}} · {{count}} 道题",
+    "cellExercises_other": "{{date}}：{{minutes}} · {{count}} 道题",
+    "cellOnlyExercises_one": "{{date}}：{{count}} 道题",
+    "cellOnlyExercises_other": "{{date}}：{{count}} 道题"
+  },
+  "rhythm": {
+    "title": "学习节奏",
+    "avg": "学习日均时长",
+    "bestDay": "每周效率最高的一天",
+    "bestWeek": "学习最长的一周",
+    "weekOf": "{{minutes}} · {{date}} 所在周",
+    "empty": "开始学习后，这里会展示你的日均时长、高效日和最长学习周。",
+    "byWeekday": "周一至周日学习时长分布"
+  },
+  "levels": {
+    "title": "每周掌握度变化",
+    "detail": "各熟练度下的知识点数量（按周）",
+    "today": "今日",
+    "weekOf": "{{date}} 所在周",
+    "empty": "暂无掌握度记录",
+    "emptyBody": "随着练习推进，知识点会从“未学”逐步进入“已掌握”。",
+    "names": {
+      "unseen": "未学",
+      "learning": "初学",
+      "practicing": "练习中",
+      "solid": "较熟练",
+      "mastered": "已掌握"
+    }
+  },
+  "topics": {
+    "title": "各专题正确率",
+    "detail": "统计最近 12 周的做题记录",
+    "exercises_one": "{{count}} 道题",
+    "exercises_other": "{{count}} 道题",
+    "empty": "做几道题后，这里会标出你最拿手和最容易丢分的专题。",
+    "showAll_one": "展开 {{count}} 个专题",
+    "showAll_other": "查看全部 {{count}} 个专题",
+    "showLess": "收起"
+  },
+  "score": {
+    "title": "预估分数",
+    "detail": "给出最可能分数以及上下区间",
+    "expected": "预估成绩",
+    "between": "区间 {{low}} – {{high}}",
+    "covered": "大纲已练习 {{percent}}",
+    "noEstimate": "暂无预估：练完任意一个专题即可看到预估分数及区间。",
+    "needTwoDays": "至少在两天内有做题记录后，这里会画出分数趋势曲线。",
+    "pass": "及格线",
+    "exam": "考试",
+    "footnote": "根据历史练习记录实时重算，最后一个点即你今天的水平（含闪卡表现）。",
+    "open": "打开“{{course}}”"
+  },
+  "empty": {
+    "noCourses": "还没有可统计的课程",
+    "noCoursesBody": "创建你的第一门课程，就能查看坚持热力图、各专题正确率以及预估分变化。",
+    "create": "用 Aula 创建课程",
+    "nothing": "还没有学习记录",
+    "nothingBody": "完成今天的学习计划再回来，就能看到学习时长、连续天数和逐章进度。",
+    "goToday": "前往今日"
+  },
+  "error": "无法计算学习统计。",
+  "achievements": {
+    "title": "学习成就",
+    "count": "已解锁 {{earned}} / {{total}}",
+    "done": "已达成",
+    "progress": "{{value}} / {{goal}}",
+    "unlocked": "解锁新成就！",
+    "items": {
+      "firstAnswer": {
+        "name": "牛刀小试",
+        "how": "完成你的第一道练习题。"
+      },
+      "creator": {
+        "name": "第一门课",
+        "how": "用 Aula 创建一门课程。"
+      },
+      "streak3": {
+        "name": "连续三天",
+        "how": "连续学习三天。"
+      },
+      "streak7": {
+        "name": "坚持一周",
+        "how": "连续学习七天。"
+      },
+      "streak30": {
+        "name": "满月打卡",
+        "how": "连续学习三十天。"
+      },
+      "hour1": {
+        "name": "初满一小时",
+        "how": "累计学习满一小时。"
+      },
+      "hours10": {
+        "name": "十小时积淀",
+        "how": "累计学习满十小时。"
+      },
+      "correct100": {
+        "name": "百题斩",
+        "how": "累计答对 100 道练习题。"
+      },
+      "correct1000": {
+        "name": "千题大师",
+        "how": "累计答对 1000 道练习题。"
+      },
+      "cards100": {
+        "name": "百卡复习",
+        "how": "累计复习 100 张闪卡。"
+      },
+      "cards1000": {
+        "name": "千卡记忆",
+        "how": "累计复习 1000 张闪卡。"
+      },
+      "firstMastered": {
+        "name": "攻克首关",
+        "how": "彻底掌握一个专题。"
+      },
+      "mastered10": {
+        "name": "十项全能",
+        "how": "彻底掌握十个专题。"
+      },
+      "mistakes10": {
+        "name": "错题清零",
+        "how": "在错题本里攻克十道错题。"
+      },
+      "mockPassed": {
+        "name": "模考过关",
+        "how": "通过一次模拟考试。"
+      },
+      "courseReady": {
+        "name": "胸有成竹",
+        "how": "有一门课程达到“可应考”状态。"
+      }
+    }
+  }
+}

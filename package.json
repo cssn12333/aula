@@ -1,17 +1,17 @@
 {
-  "name": "aula",
-  "productName": "Aula",
+  "name": "qingjian",
+  "productName": "Qingjian",
   "version": "0.2.9",
-  "description": "Aula — your study companion: turns your notes, slides and past exams, or any topic, into an interactive course and studies it with you.",
-  "author": "Luum Labs",
+  "description": "青笺 Qingjian — 基于 Aula (luumlabs/aula) 的智能互动学习桌伴：支持简体中文界面、创建模型信息卡与 Codex/Claude CLI 协作。",
+  "author": "Luum Labs & Qingjian Contributors (Wei,Mingbo)",
   "license": "AGPL-3.0-only",
   "private": true,
-  "homepage": "https://github.com/luumlabs/aula",
+  "homepage": "https://github.com/cssn12333/aula",
   "repository": {
     "type": "git",
-    "url": "https://github.com/luumlabs/aula.git"
+    "url": "https://github.com/cssn12333/aula.git"
   },
-  "bugs": "https://github.com/luumlabs/aula/issues",
+  "bugs": "https://github.com/cssn12333/aula/issues",
   "main": "./out/main/index.js",
   "type": "commonjs",
   "engines": {
