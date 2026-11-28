@@ -18,7 +18,7 @@ const p = (id: string) => {
 describe('presets', () => {
   it('ids estables y sin repetir; búsqueda exacta', () => {
     const ids = PROVIDER_PRESETS.map((x) => x.id)
-    expect(new Set(ids)).toEqual(new Set(['claude-cli', 'codex-cli', 'opencode-cli', 'anthropic', 'openai', 'openrouter', 'deepseek', 'mimo', 'gemini', 'mistral',
+    expect(new Set(ids)).toEqual(new Set(['claude-cli', 'codex-cli', 'opencode-cli', 'agy-cli', 'anthropic', 'openai', 'openrouter', 'deepseek', 'mimo', 'gemini', 'mistral',
       'groq', 'xai', 'opencode-zen', 'aula-local', 'ollama', 'lmstudio', 'custom']))
     expect(ids.length).toBe(new Set(ids).size)
     expect(presetById('no-existe')).toBeUndefined()
@@ -40,7 +40,7 @@ describe('presets', () => {
     expect(p('custom')).toMatchObject({ kind: 'openai-compatible', baseURL: '', model: '' })
   })
   it('las CLIs: modelo vacío, sin clave ni dirección', () => {
-    for (const id of ['claude-cli', 'codex-cli', 'opencode-cli']) {
+    for (const id of ['claude-cli', 'codex-cli', 'opencode-cli', 'agy-cli']) {
       expect(p(id)).toMatchObject({ kind: id, model: '', usesKey: false, group: 'subscription' })
       expect(p(id).baseURL).toBeUndefined()
     }

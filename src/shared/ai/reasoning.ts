@@ -124,7 +124,7 @@ export function knownReasoningCapabilities(model: string, provider: ReasoningPro
   const m = model.toLowerCase()
   const basic = ['low', 'medium', 'high']
   const extended = [...basic, 'xhigh', 'max']
-  if (provider.kind === 'codex-cli' || provider.kind === 'opencode-cli' || provider.kind === 'aula-local') return undefined
+  if (provider.kind === 'codex-cli' || provider.kind === 'opencode-cli' || provider.kind === 'agy-cli' || provider.kind === 'aula-local') return undefined
   if (provider.kind === 'claude-cli') {
     if (['opus', 'sonnet', 'haiku', 'fable'].includes(m)) return reasoningCaps(extended)
     return claude(m)

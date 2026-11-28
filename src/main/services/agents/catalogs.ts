@@ -46,10 +46,39 @@ export async function cliModelCatalog(kind: CLIAgentKind, executablePath?: strin
       defaultEffort: m.defaultEffort
     }))
   }
+  if (kind === 'antigravity') {
+    const exe = findExecutable('agy', executablePath)
+    if (!exe) return []
+    const out = await captureCommand(exe, ['models'], { env: childEnvironment(), cwd: tmpdir(), timeoutMs: 15_000 })
+    return parseAntigravityModels(out?.stdout.toString('utf8') ?? '')
+  }
   const exe = findExecutable('opencode', executablePath)
   if (!exe) return []
   const out = await captureCommand(exe, ['models', '--verbose'], { env: childEnvironment({ OPENCODE_DISABLE_AUTOUPDATE: '1' }), cwd: tmpdir(), timeoutMs: 20_000 })
   return parseOpenCodeModels(out?.stdout.toString('utf8') ?? '')
+}
+
+/** Líneas `id\tDisplay Name` de `agy models` (sin colores ni cabeceras). */
+export function parseAntigravityModels(text: string): CLIModelInfo[] {
+  const seen = new Set<string>()
+  const models: CLIModelInfo[] = []
+  for (const raw of stripANSI(text).split(/\r?\n/)) {
+    const tab = raw.indexOf('\t')
+    if (tab <= 0) continue
+    const id = raw.slice(0, tab).trim()
+    const displayName = raw.slice(tab + 1).trim()
+    if (!/^[A-Za-z0-9._:/-]+$/.test(id) || seen.has(id)) continue
+    seen.add(id)
+    models.push({
+      id,
+      ...(displayName ? { displayName } : {}),
+      contextLength: 1_000_000,
+      supportsTools: true,
+      supportsVision: false,
+      isFree: false
+    })
+  }
+  return models
 }
 
 const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']

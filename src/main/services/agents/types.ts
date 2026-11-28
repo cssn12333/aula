@@ -54,6 +54,8 @@ export interface MCPServerSpec {
   command: string
   args?: string[]
   env?: Record<string, string>
+  /** Nombres de herramientas a registrar como «eager» (p. ej. Antigravity CLI, para no depender de `read_file`). */
+  eagerTools?: string[]
 }
 
 /** Tokens: `promptTokens` INCLUYE los leídos de caché (`cachedTokens`) y los escritos (`cacheWriteTokens`). */

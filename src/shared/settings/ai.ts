@@ -1,6 +1,6 @@
 // Ajustes de IA. Dueño: dominio «ai» (src/main/services/ai). Por defecto, Aula elige sola la mejor IA disponible.
 // Las claves NUNCA van aquí: están en el almacén de secretos con la referencia `secretRef` (por defecto `ai.key.<id>`).
-export type AIProviderKind = 'auto' | 'openai-compatible' | 'anthropic' | 'claude-cli' | 'codex-cli' | 'opencode-cli' | 'ollama' | 'lmstudio' | 'aula-local'
+export type AIProviderKind = 'auto' | 'openai-compatible' | 'anthropic' | 'claude-cli' | 'codex-cli' | 'opencode-cli' | 'agy-cli' | 'ollama' | 'lmstudio' | 'aula-local'
 
 /** Nivel de razonamiento elegido ('auto' = el del proveedor; solo se envía si el modelo lo admite). */
 export type AIReasoningChoice = 'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'enabled'

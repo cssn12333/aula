@@ -10,6 +10,7 @@ describe('aiRecipientOf', () => {
     expect(of('claude-cli', 'claude-cli')).toEqual({ id: 'anthropic', name: 'Anthropic', product: 'Claude', uses: ['answers'] })
     expect(of('anthropic', 'anthropic', 'https://api.anthropic.com', 'https://api.anthropic.com')).toMatchObject({ id: 'anthropic', product: 'Claude' })
     expect(of('codex-cli', 'codex-cli')).toMatchObject({ id: 'openai', name: 'OpenAI', product: 'ChatGPT' })
+    expect(of('agy-cli', 'agy-cli')).toEqual({ id: 'google', name: 'Google', product: 'Gemini', uses: ['answers'] })
     expect(of('openai', 'openai-compatible', 'https://api.openai.com/v1', 'https://api.openai.com/v1')).toEqual({ id: 'openai', name: 'OpenAI', uses: ['answers'] })
     expect(of('gemini', 'openai-compatible', 'https://generativelanguage.googleapis.com/v1beta/openai', 'https://generativelanguage.googleapis.com/v1beta/openai')).toMatchObject({ id: 'google', product: 'Gemini' })
     const ids = ['deepseek', 'mistral', 'groq', 'xai', 'openrouter', 'mimo', 'opencode-zen'].map((id) => of(id, 'openai-compatible')?.id)

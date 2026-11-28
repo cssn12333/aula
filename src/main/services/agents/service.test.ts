@@ -84,7 +84,7 @@ else if (a === 'auth status') console.log('{"loggedIn": true, "authMethod": "cla
     servers.push(ollama)
     const service = new AgentsService({ local: local({ ollama: await ollama.start() }), codex: new ManagedCodex({ root }) })
     const d = await service.detect()
-    expect(d.clis.map((c) => [c.kind, c.installed, c.loggedIn])).toEqual([['claude', true, true], ['codex', false, null], ['opencode', false, null]])
+    expect(d.clis.map((c) => [c.kind, c.installed, c.loggedIn])).toEqual([['claude', true, true], ['codex', false, null], ['opencode', false, null], ['antigravity', false, null]])
     expect(d.servers.map((s) => s.kind)).toEqual(['ollama'])
     expect(d.servers[0].models[0].id).toBe('qwen3.5:9b')
     expect(d.hardware.chip).toBe('Apple M4 Pro')

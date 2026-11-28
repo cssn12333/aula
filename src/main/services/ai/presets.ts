@@ -52,6 +52,14 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     )
   },
   {
+    id: 'agy-cli', kind: 'agy-cli', group: 'subscription', label: bi('Google Antigravity (Gemini)', 'Google Antigravity (Gemini)'), model: '', usesKey: false,
+    supportsTools: true, supportsVision: false, supportsJSONMode: false, priority: 86,
+    help: bi(
+      'Usa tu cuenta de Google con Antigravity CLI («agy») sin clave de API. Instala Antigravity CLI (antigravity.google) y ejecuta «agy» una vez en la terminal para iniciar sesión con tu cuenta de Google; después puedes elegir el modelo de Gemini desde la lista.',
+      'Use your Google account with Antigravity CLI (“agy”) without an API key. Install Antigravity CLI (antigravity.google) and run “agy” once in a terminal to sign in with your Google account; then pick any Gemini model from the list.'
+    )
+  },
+  {
     id: 'opencode-cli', kind: 'opencode-cli', group: 'subscription', label: bi('OpenCode', 'OpenCode'), model: '', usesKey: false,
     supportsTools: true, supportsVision: false, supportsJSONMode: false, priority: 70,
     help: bi(

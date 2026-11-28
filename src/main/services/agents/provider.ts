@@ -13,6 +13,7 @@ import type { ChatMessage, ChatRequest, ChatResponse, ImagePart as AIImagePart }
 import { AIError } from '../ai/errors'
 import type { AgentTaskSpec, AgentTool, ChatModel, CompleteOptions, ModelCapabilities } from '../ai/model'
 import { paths } from '../paths'
+import { AntigravityRunner, type AntigravityOptions } from './antigravity'
 import { ClaudeCodeRunner, type ClaudeCodeOptions } from './claude'
 import { CodexRunner, type CodexOptions } from './codex'
 import { codexMaxContextForModel, codexStoreArguments } from './codex-account'
@@ -61,9 +62,15 @@ export function aulaMCPHelperLaunch(): HelperLaunch {
 }
 
 /** El servidor MCP «aula» para una ejecución: el ayudante con la dirección y la clave del relevo. */
-export function aulaMCPServerSpec(relay: Pick<ToolRelayServer, 'url' | 'token'>, extraEnv: Record<string, string> = {}): MCPServerSpec {
+export function aulaMCPServerSpec(relay: Pick<ToolRelayServer, 'url' | 'token'>, extraEnv: Record<string, string> = {}, eagerTools?: string[]): MCPServerSpec {
   const launch = aulaMCPHelperLaunch()
-  return { name: 'aula', command: launch.command, args: launch.args, env: { ...launch.env, ...extraEnv, [RELAY_URL_ENV]: relay.url, [RELAY_TOKEN_ENV]: relay.token } }
+  return {
+    name: 'aula',
+    command: launch.command,
+    args: launch.args,
+    env: { ...launch.env, ...extraEnv, [RELAY_URL_ENV]: relay.url, [RELAY_TOKEN_ENV]: relay.token },
+    ...(eagerTools?.length ? { eagerTools } : {})
+  }
 }
 
 // MARK: Sesión de Codex propia de Aula
@@ -85,16 +92,17 @@ export function codexHomeForUse(): string | undefined {
 
 // MARK: Agentes
 
-export const CLI_PROVIDER_KINDS: Record<CLIAgentKind, AIProviderKind> = { claude: 'claude-cli', codex: 'codex-cli', opencode: 'opencode-cli' }
+export const CLI_PROVIDER_KINDS: Record<CLIAgentKind, AIProviderKind> = { claude: 'claude-cli', codex: 'codex-cli', opencode: 'opencode-cli', antigravity: 'agy-cli' }
 
 export function cliKindForProvider(kind: AIProviderKind): CLIAgentKind | undefined {
   if (kind === 'claude-cli') return 'claude'
   if (kind === 'codex-cli') return 'codex'
   if (kind === 'opencode-cli') return 'opencode'
+  if (kind === 'agy-cli') return 'antigravity'
   return undefined
 }
 
-const DISPLAY_NAMES: Record<CLIAgentKind, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }
+const DISPLAY_NAMES: Record<CLIAgentKind, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' }
 
 export function cliAgentConfig(config: AIProviderConfig): CLIAgentConfig | undefined {
   const kind = cliKindForProvider(config.kind)
@@ -114,6 +122,7 @@ export interface RunnerOverrides {
   claude?: ClaudeCodeOptions
   codex?: CodexOptions
   opencode?: OpenCodeOptions
+  antigravity?: AntigravityOptions
 }
 
 /** El agente de una CLI (el Codex con la sesión de Aula va con su `CODEX_HOME`). */
@@ -134,6 +143,8 @@ export function createCLIRunner(config: CLIAgentConfig, overrides: RunnerOverrid
     }
     case 'opencode':
       return new OpenCodeRunner(config, { ...overrides.opencode, variant: overrides.opencode?.variant ?? overrides.effort })
+    case 'antigravity':
+      return new AntigravityRunner(config, { ...overrides.antigravity, effort: overrides.antigravity?.effort ?? overrides.effort })
   }
 }
 
@@ -208,6 +219,8 @@ function capabilitiesFor(kind: CLIAgentKind): ModelCapabilities {
       return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 872_000, reasoning: null }
     case 'opencode':
       return { tools: true, vision: true, streaming: true, jsonMode: false, contextWindow: 128_000, reasoning: null }
+    case 'antigravity':
+      return { tools: true, vision: false, streaming: true, jsonMode: false, contextWindow: 1_000_000, reasoning: null }
   }
 }
 
@@ -256,7 +269,7 @@ export function createCLIChatModel(config: AIProviderConfig, options: CLIChatMod
       const servers: MCPServerSpec[] = []
       if (spec.tools.length > 0) {
         relay = await startToolRelayServer(toolsProviderFrom(relayable(spec.tools)))
-        servers.push(aulaMCPServerSpec(relay, options.helperEnv))
+        servers.push(aulaMCPServerSpec(relay, options.helperEnv, spec.tools.map((t) => t.name)))
       }
       servers.push(...(options.extraMCPServers ?? []))
       const flattened = conversationPrompt(spec.messages, spec.prompt)
@@ -330,10 +343,11 @@ export function createCLIChatModel(config: AIProviderConfig, options: CLIChatMod
 }
 
 /** Fábricas para el registro de proveedores de la capa de IA (`registerProviderFactory(kind, factory)`). */
-export const cliProviderFactories: Record<'claude-cli' | 'codex-cli' | 'opencode-cli', (config: AIProviderConfig) => ChatModel> = {
+export const cliProviderFactories: Record<'claude-cli' | 'codex-cli' | 'opencode-cli' | 'agy-cli', (config: AIProviderConfig) => ChatModel> = {
   'claude-cli': (config) => createCLIChatModel(config),
   'codex-cli': (config) => createCLIChatModel(config),
-  'opencode-cli': (config) => createCLIChatModel(config)
+  'opencode-cli': (config) => createCLIChatModel(config),
+  'agy-cli': (config) => createCLIChatModel(config)
 }
 
 /** ¿Se puede usar ya este agente? (CLI instalada y con sesión; Codex también con la sesión propia de Aula). */

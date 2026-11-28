@@ -11,7 +11,7 @@ import { LiveModelSelect, ModelSelect, ReasoningSelect } from './AIKeyExtras'
 import { Option } from './AIPicker'
 
 /** Las que tienen nombre propio en Aula (el mismo que en el Mac); las demás, el de su servicio. */
-const NAMES: Record<string, string> = { 'claude-cli': 'ai.claude', 'codex-cli': 'ai.chatgpt', 'aula-local': 'ai.logo.aula', ollama: 'ai.ollama', lmstudio: 'ai.lmstudio' }
+const NAMES: Record<string, string> = { 'claude-cli': 'ai.claude', 'codex-cli': 'ai.chatgpt', 'agy-cli': 'ai.antigravity', 'aula-local': 'ai.logo.aula', ollama: 'ai.ollama', lmstudio: 'ai.lmstudio' }
 
 export function AIChoices() {
   const { t } = useTranslation('settings')

@@ -1,10 +1,10 @@
-// Tipos isomorfos de los agentes CLI (Claude Code, Codex, OpenCode) y de los modelos locales (Ollama, LM Studio, motor de Aula).
+// Tipos isomorfos de los agentes CLI (Claude Code, Codex, OpenCode, Antigravity) y de los modelos locales (Ollama, LM Studio, motor de Aula).
 // Sin Node ni DOM: los usan el proceso principal y la interfaz (vía IPC).
 
 /** CLIs de agente que Aula sabe usar con la suscripción del estudiante (sin clave de API). */
-export type CLIAgentKind = 'claude' | 'codex' | 'opencode'
+export type CLIAgentKind = 'claude' | 'codex' | 'opencode' | 'antigravity'
 
-export const CLI_AGENT_KINDS: readonly CLIAgentKind[] = ['claude', 'codex', 'opencode']
+export const CLI_AGENT_KINDS: readonly CLIAgentKind[] = ['claude', 'codex', 'opencode', 'antigravity']
 
 /** Estado de una CLI en este ordenador. */
 export interface CLIStatus {

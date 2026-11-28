@@ -6,6 +6,7 @@ import { ManagedCodex } from './codex-installer'
 import { QuestionBroker } from './questions'
 import { AgentsService } from './service'
 
+export * from './antigravity'
 export * from './catalogs'
 export * from './child-process'
 export * from './claude'

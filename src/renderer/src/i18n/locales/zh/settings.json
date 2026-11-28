@@ -44,6 +44,9 @@
     "chatgpt": "ChatGPT（Plus 或 Pro）",
     "chatgptConnect": "连接 ChatGPT 账号",
     "chatgptReady": "已连接",
+    "antigravity": "Google Antigravity（Gemini）",
+    "antigravityReady": "已安装 Antigravity CLI 且已登录",
+    "antigravityMissing": "请安装 Antigravity CLI 并在终端中运行一次 “agy” 完成登录",
     "chatgptLogin": {
       "starting": "正在准备连接 ChatGPT…",
       "downloading": "正在下载 OpenAI 官方 Codex 工具…",

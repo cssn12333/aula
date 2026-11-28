@@ -20,14 +20,16 @@ type Known = Omit<AIRecipient, 'uses'>
 
 const ANTHROPIC: Known = { id: 'anthropic', name: 'Anthropic', product: 'Claude' }
 const CHATGPT: Known = { id: 'openai', name: 'OpenAI', product: 'ChatGPT' }
+const GEMINI: Known = { id: 'google', name: 'Google', product: 'Gemini' }
 
 /** La empresa de cada preset (src/main/services/ai/presets.ts). */
 const BY_PRESET: Readonly<Record<string, Known>> = {
   'claude-cli': ANTHROPIC,
   anthropic: ANTHROPIC,
   'codex-cli': CHATGPT,
+  'agy-cli': GEMINI,
   openai: { id: 'openai', name: 'OpenAI' },
-  gemini: { id: 'google', name: 'Google', product: 'Gemini' },
+  gemini: GEMINI,
   deepseek: { id: 'deepseek', name: 'DeepSeek' },
   mistral: { id: 'mistral', name: 'Mistral AI' },
   groq: { id: 'groq', name: 'Groq' },
@@ -90,6 +92,7 @@ export function aiRecipientOf(
   // sin dirección: las CLI de cada empresa, o un servidor local con su dirección de siempre
   if (p.kind === 'anthropic' || p.kind === 'claude-cli') return { ...ANTHROPIC, uses: [use] }
   if (p.kind === 'codex-cli') return { ...CHATGPT, uses: [use] }
+  if (p.kind === 'agy-cli') return { ...GEMINI, uses: [use] }
   if (p.kind === 'ollama' || p.kind === 'lmstudio') return null
   return { id: `provider:${p.id}`, name: p.label, uses: [use] }
 }

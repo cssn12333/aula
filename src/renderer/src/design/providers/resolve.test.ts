@@ -16,6 +16,7 @@ describe('logoForProvider', () => {
     expect(logoForProvider({ id: 'claude-cli' })).toBe('claude')
     expect(logoForProvider({ id: 'anthropic' })).toBe('anthropic')
     expect(logoForProvider({ id: 'codex-cli' })).toBe('chatgpt')
+    expect(logoForProvider({ id: 'agy-cli' })).toBe('gemini')
     expect(logoForProvider({ id: 'openai' })).toBe('openai')
     expect(logoForProvider({ id: 'mimo' })).toBe('xiaomi')
     expect(logoForProvider({ id: 'xai' })).toBe('grok')
@@ -54,6 +55,7 @@ describe('logoForText', () => {
   it('lee el nombre que guarda una creación de curso', () => {
     expect(logoForText('Claude (suscripción) · modelo predeterminado')).toBe('claude')
     expect(logoForText('ChatGPT (Codex) · gpt-6-sol')).toBe('chatgpt')
+    expect(logoForText('Google Antigravity (Gemini) · gemini-4-neon-high')).toBe('gemini')
     expect(logoForText('OpenAI · gpt-6-sol')).toBe('openai')
     expect(logoForText('Modelo de Aula (en este ordenador)')).toBe('aula')
     expect(logoForText('LM Studio (on this computer)')).toBe('lmstudio')

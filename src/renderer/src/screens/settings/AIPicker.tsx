@@ -44,7 +44,7 @@ function useAIData() {
   return { ...data, loading, reload: load }
 }
 
-type OptionId = 'claude-cli' | 'codex-cli' | 'aula-local' | 'ollama' | 'lmstudio' | string
+type OptionId = 'claude-cli' | 'codex-cli' | 'agy-cli' | 'aula-local' | 'ollama' | 'lmstudio' | string
 
 /** `plain`: sobre el papel de Ajustes, en una columna y sin tarjetas (en la bienvenida, cada forma va en su tarjeta). */
 export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId: string) => void; compact?: boolean; plain?: boolean }) {
@@ -56,6 +56,7 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
   const activeId = status?.resolved?.providerId ?? null
   const claude = detection?.clis.find((c) => c.kind === 'claude')
   const codex = detection?.clis.find((c) => c.kind === 'codex')
+  const antigravity = detection?.clis.find((c) => c.kind === 'antigravity')
   const ollama = detection?.servers.find((s) => s.kind === 'ollama')
   const lmstudio = detection?.servers.find((s) => s.kind === 'lmstudio')
   const keyed = providers.filter((p) => p.needsKey && p.hasKey && p.id !== CUSTOM_PROVIDER_ID)
@@ -180,6 +181,21 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
               />
             )}
           </AnimatePresence>
+          <Option
+            active={activeId === 'agy-cli'}
+            title={t('ai.antigravity')}
+            detail={antigravity?.installed && antigravity.loggedIn !== false ? t('ai.antigravityReady') : t('ai.antigravityMissing')}
+            ready={!!antigravity?.installed && antigravity.loggedIn !== false}
+            action={antigravity?.installed ? () => void use('agy-cli') : undefined}
+            busy={busy === 'agy-cli'}
+            logo="gemini"
+            extra={
+              <>
+                {antigravity?.installed && view('agy-cli') && <LiveModelSelect provider={view('agy-cli')!} onChanged={reloadViews} />}
+                <ReasoningSelect provider={view('agy-cli')} onChanged={reloadViews} />
+              </>
+            }
+          />
         </Group>
 
         <Group title={t('ai.local')} hint={t('ai.localHint')} plain={plain}>
@@ -518,7 +534,8 @@ function demoData(): PickerData {
       clis: [
         { kind: 'claude', installed: true, loggedIn: true, detail: '', version: '2.1' },
         { kind: 'codex', installed: false, loggedIn: null, detail: '' },
-        { kind: 'opencode', installed: false, loggedIn: null, detail: '' }
+        { kind: 'opencode', installed: false, loggedIn: null, detail: '' },
+        { kind: 'antigravity', installed: false, loggedIn: null, detail: '' }
       ],
       servers: [{ kind: 'ollama', baseURL: 'http://127.0.0.1:11434', models: [{ id: 'qwen3:8b', label: 'Qwen 3 8B', isChat: true }, { id: 'gemma3:12b', label: 'Gemma 3 12B', isChat: true }], needsKey: false }],
       installedApps: [],

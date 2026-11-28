@@ -85,7 +85,7 @@ export interface TurnDeps {
 export function cardTimeoutMs(model: ChatModel): number {
   if (!model.runAgent) return 600_000
   if (model.kind === 'codex-cli') return 270_000
-  if (model.kind === 'opencode-cli') return 540_000
+  if (model.kind === 'opencode-cli' || model.kind === 'agy-cli') return 540_000
   return 600_000
 }
 

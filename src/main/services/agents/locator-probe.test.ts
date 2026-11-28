@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { AntigravityRunner } from './antigravity'
 import { ClaudeCodeRunner } from './claude'
 import { CodexRunner } from './codex'
 import { buildChildEnvironment, findExecutable, locatorOverrides, mergedPATH, parseLoginPATH, queryLoginShellPATH, wellKnownDirectories } from './locator'
@@ -83,18 +84,20 @@ describe('Entorno de los procesos hijo', () => {
       CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_SSE_PORT: '1234', CLAUDE_CODE_SESSION_ID: 's',
       CLAUDE_CODE_HOST_SESSION_ID: 'h', CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/s.sock', CLAUDE_CODE_MESSAGING_TOKEN: 't', CLAUDE_PID: '9',
       CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH: '1', CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL: 'true', AI_AGENT: 'claude-code',
+      ANTIGRAVITY_AGENT: '1', ANTIGRAVITY_CONVERSATION_ID: 'c1', AGY_BROWSER_ACTIVE_PORT_FILE: '9222',
       BAGGAGE: 'sentry-trace_id=1', USE_STAGING_OAUTH: '1', CODEX_SANDBOX: 'seatbelt', OPENCODE: '1', OLDPWD: '/viejo', ELECTRON_RUN_AS_NODE: '1',
       // credenciales y ajustes que el usuario puso a propósito: se conservan
-      ANTHROPIC_API_KEY: 'sk-ant-x', ANTHROPIC_BASE_URL: 'https://gw.example', OPENAI_API_KEY: 'sk-x', CLAUDE_CODE_OAUTH_TOKEN: 'tok',
+      ANTHROPIC_API_KEY: 'sk-ant-x', ANTHROPIC_BASE_URL: 'https://gw.example', OPENAI_API_KEY: 'sk-x', GEMINI_API_KEY: 'AIza-x', CLAUDE_CODE_OAUTH_TOKEN: 'tok',
       CLAUDE_CONFIG_DIR: '/Users/x/.claude-work', CLAUDE_CODE_USE_BEDROCK: '1', HTTPS_PROXY: 'http://p:3128'
     }
     const env = buildChildEnvironment(base, null, {})
     for (const name of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_HOST_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET',
       'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_PID', 'CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH', 'CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL', 'AI_AGENT',
+      'ANTIGRAVITY_AGENT', 'ANTIGRAVITY_CONVERSATION_ID', 'AGY_BROWSER_ACTIVE_PORT_FILE',
       'BAGGAGE', 'USE_STAGING_OAUTH', 'CODEX_SANDBOX', 'OPENCODE', 'OLDPWD', 'ELECTRON_RUN_AS_NODE']) {
       expect(env[name], name).toBeUndefined()
     }
-    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_USE_BEDROCK', 'HTTPS_PROXY', 'LANG', 'HOME']) {
+    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_USE_BEDROCK', 'HTTPS_PROXY', 'LANG', 'HOME']) {
       expect(env[name], name).toBeDefined()
     }
     expect(env.NO_COLOR).toBe('1')
@@ -211,8 +214,19 @@ else process.exitCode = 5`) })
     expect(openCodeCredentialCounts('No authenticated integrations')).toEqual({ credentials: 0, environmentKeys: 0 })
   })
 
+  it('Antigravity con y sin sesión', async () => {
+    const dir = makeTempDir()
+    const ok = await probeCLI('antigravity', { explicitPath: fake(dir, 'agy-ok', '1.5.19', `if (args.join(' ') === 'models') console.log('gemini-4-neon-high\\tGemini 4 Neon (High)')
+else process.exitCode = 5`) })
+    expect(ok.version).toBe('1.5.19')
+    expect(ok.loggedIn).toBe(true)
+    const no = await probeCLI('antigravity', { explicitPath: fake(dir, 'agy-no', '1.5.19', `console.error('authentication required'); process.exitCode = 1`) })
+    expect(no.loggedIn).toBe(false)
+    expect(no.detail).toContain('agy')
+  })
+
   it('no instaladas', async () => {
-    for (const kind of ['claude', 'codex', 'opencode'] as const) {
+    for (const kind of ['claude', 'codex', 'opencode', 'antigravity'] as const) {
       const s = await probeCLI(kind)
       expect(s.installed).toBe(false)
       expect(s.path).toBeUndefined()
@@ -250,13 +264,14 @@ else process.exitCode = 5`) })
   })
 
   it('la fábrica crea el agente adecuado', () => {
-    const make = (kind: 'claude-cli' | 'codex-cli' | 'opencode-cli' | 'anthropic') => {
+    const make = (kind: 'claude-cli' | 'codex-cli' | 'opencode-cli' | 'agy-cli' | 'anthropic') => {
       const config = cliAgentConfig({ id: 'x', kind, label: 'X', model: 'm' })
       return config ? createCLIRunner(config) : undefined
     }
     expect(make('claude-cli')).toBeInstanceOf(ClaudeCodeRunner)
     expect(make('codex-cli')).toBeInstanceOf(CodexRunner)
     expect(make('opencode-cli')).toBeInstanceOf(OpenCodeRunner)
+    expect(make('agy-cli')).toBeInstanceOf(AntigravityRunner)
     expect(make('anthropic')).toBeUndefined()
     expect(make('claude-cli')?.config.model).toBe('m')
     expect(make('claude-cli')?.config.kind).toBe('claude')

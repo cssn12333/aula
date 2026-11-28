@@ -181,7 +181,9 @@ export function unsupportedFlag(text: string): string | undefined {
     /unknown option '(-{1,2}[A-Za-z0-9-]+)/, // commander (claude)
     /unexpected argument '(-{1,2}[A-Za-z0-9-]+)'/, // clap (codex)
     /unrecognized (?:option|argument)[: ]+'?(-{1,2}[A-Za-z0-9-]+)/,
-    /Unknown arguments?: ([A-Za-z0-9-]+)/ // yargs (opencode)
+    /Unknown arguments?: ([A-Za-z0-9-]+)/, // yargs (opencode)
+    /flag provided but not defined:\s*(-{1,2}[A-Za-z0-9-]+)/i, // Go flag (agy)
+    /unknown flag:\s*(-{1,2}[A-Za-z0-9-]+)/i // Cobra / Go (agy)
   ]
   for (const pattern of patterns) {
     const m = pattern.exec(text)
@@ -478,6 +480,18 @@ export class CLIErrorClassifier {
         'Install it with `curl -fsSL https://opencode.ai/install | bash` (or `npm install -g opencode-ai`) and set up a provider with `opencode auth login`.'
       ),
     () => AgentL10n.updateWith('`opencode upgrade`')
+  )
+
+  static readonly antigravity = new CLIErrorClassifier(
+    'Antigravity',
+    'agy',
+    () => AgentL10n.openTerminalToLogIn('`agy`'),
+    () =>
+      tr(
+        'Instala Antigravity CLI (antigravity.google) y abre Terminal para iniciar sesión con tu cuenta de Google ejecutando `agy`.',
+        'Install Antigravity CLI (antigravity.google), then open Terminal and run `agy` to sign in with your Google account.'
+      ),
+    () => AgentL10n.updateWith('`agy update`')
   )
 
   get notInstalled(): AgentError {

@@ -2,12 +2,14 @@
 // (port de `AgentKit/CLI/CLIProbe.swift`):
 //  - Claude Code: `claude auth status` (JSON con `loggedIn`);
 //  - Codex: `codex login status` (código 0 si hay credenciales);
+//  - Antigravity: `agy models` (lista de modelos si hay sesión);
 //  - OpenCode: `opencode auth list` (credenciales guardadas y claves en variables de entorno).
 import { homedir } from 'node:os'
 import type { CLIAgentKind, CLIStatus } from '@shared/agents'
 import { tr } from '@shared/ai/i18n'
+import { parseAntigravityModels } from './catalogs'
 import { captureCommand, describeExit, exitSucceeded, type CaptureOutput } from './child-process'
-import { CLIErrorClassifier } from './errors'
+import { CLIErrorClassifier, isAuthFailure } from './errors'
 import { bool, isObject, str, tryParse } from './json'
 import { childEnvironment, findExecutable, prepareLocator } from './locator'
 
@@ -25,6 +27,8 @@ export function cliSpec(kind: CLIAgentKind): CLISpec {
       return { name: 'Codex', executable: 'codex', classifier: CLIErrorClassifier.codex }
     case 'opencode':
       return { name: 'OpenCode', executable: 'opencode', classifier: CLIErrorClassifier.openCode }
+    case 'antigravity':
+      return { name: 'Antigravity', executable: 'agy', classifier: CLIErrorClassifier.antigravity }
   }
 }
 
@@ -83,6 +87,14 @@ export async function probeCLI(kind: CLIAgentKind, options: ProbeOptions = {}): 
       const text = (out.stdout.toString('utf8') + out.stderr.toString('utf8')).toLowerCase()
       if (exitSucceeded(out.exit)) loggedIn = true
       else if (text.includes('not logged in') || text.includes('no credentials') || text.includes('not authenticated')) loggedIn = false
+    }
+  } else if (kind === 'antigravity') {
+    const out = await run(['models'])
+    if (out?.exit && !out.timedOut) {
+      const stdout = out.stdout.toString('utf8')
+      const combined = stdout + '\n' + out.stderr.toString('utf8')
+      if (exitSucceeded(out.exit) && parseAntigravityModels(stdout).length > 0) loggedIn = true
+      else if (isAuthFailure(combined)) loggedIn = false
     }
   } else {
     const out = await run(['auth', 'list'])

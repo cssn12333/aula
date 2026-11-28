@@ -7,6 +7,7 @@ import { runToolLoop } from '../ai'
 import { modelAgents } from '../pipeline/agents'
 import { claudeArguments } from './claude'
 import { codexArguments } from './codex'
+import { antigravitySettingsJSON } from './mcp-config'
 import { openCodeTaskConfig } from './opencode'
 import { createCLIChatModel } from './provider'
 import type { AgentEvent, AgentRunner, AgentTask, CLIAgentConfig } from './types'
@@ -40,7 +41,7 @@ describe('A2-P1-2 · agentes CLI sin web propia por defecto', () => {
     expect(args[args.indexOf('--disallowedTools') + 1]).toMatch(/WebFetch/)
   })
 
-  it('Codex y OpenCode, igual: búsqueda desactivada y webfetch/websearch denegados', () => {
+  it('Codex, OpenCode y Antigravity, igual: búsqueda desactivada y web denegada', () => {
     const task: AgentTask = { system: 's', prompt: 'p', mcpServers: [], allowWeb: false }
     const codex = codexArguments(task, { id: 'codex-cli', kind: 'codex', displayName: 'Codex', model: '' }, {}, []).join(' ')
     expect(codex).toContain('web_search="disabled"')
@@ -48,6 +49,9 @@ describe('A2-P1-2 · agentes CLI sin web propia por defecto', () => {
     const oc = openCodeTaskConfig(task)
     expect(oc).toContain('"webfetch":"deny"')
     expect(oc).toContain('"websearch":"deny"')
+    const agy = JSON.parse(antigravitySettingsJSON([], '/tmp', false))
+    expect(agy.permissions.deny).toContain('read_url(*)')
+    expect(agy.permissions.allow).not.toContain('read_url(*)')
   })
 
   it('el bucle de herramientas (chat, automatizaciones) y el equipo que crea cursos no la encienden', async () => {

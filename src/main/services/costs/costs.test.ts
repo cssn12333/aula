@@ -67,6 +67,8 @@ describe('precios', () => {
     const book = new PriceBook(null)
     expect(book.quote(claudeSub).billing).toBe('subscription')
     expect(quoteIsPaid(book.quote(claudeSub))).toBe(false)
+    expect(book.quote({ id: 'agy-cli', kind: 'agy-cli', model: '' }).billing).toBe('subscription')
+    expect(quoteIsPaid(book.quote({ id: 'agy-cli', kind: 'agy-cli', model: '' }))).toBe(false)
     expect(book.quote(ollama).billing).toBe('local')
     expect(book.quote({ id: 'opencode-cli', kind: 'opencode-cli', model: 'x' }).billing).toBe('unknown')
     const ds = book.quote(deepseek)

@@ -44,6 +44,9 @@
     "chatgpt": "ChatGPT (Plus o Pro)",
     "chatgptConnect": "Conectar con ChatGPT",
     "chatgptReady": "Conectado",
+    "antigravity": "Google Antigravity (Gemini)",
+    "antigravityReady": "Antigravity CLI instalada y con sesión iniciada",
+    "antigravityMissing": "Instala Antigravity CLI y abre «agy» una vez en la terminal",
     "chatgptLogin": {
       "starting": "Preparando la conexión con ChatGPT…",
       "downloading": "Descargando Codex, la herramienta oficial de OpenAI…",

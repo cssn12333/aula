@@ -182,13 +182,19 @@ describe('Configuración y registro', () => {
       id: 'codex-cli', kind: 'codex', displayName: 'Codex', model: 'gpt-6', executablePath: '/x/codex', reasoningEffort: undefined
     })
     expect(cliKindForProvider('opencode-cli')).toBe('opencode')
+    expect(cliKindForProvider('agy-cli')).toBe('antigravity')
     expect(cliKindForProvider('ollama')).toBeUndefined()
   })
 
-  it('registra las tres CLIs con su comprobación de disponibilidad', () => {
+  it('registra las cuatro CLIs con su comprobación de disponibilidad', () => {
     const registered: { kind: string; probe: boolean }[] = []
     registerCLIProviders((kind, _factory, options) => registered.push({ kind, probe: typeof options?.probe === 'function' }))
-    expect(registered).toEqual([{ kind: 'claude-cli', probe: true }, { kind: 'codex-cli', probe: true }, { kind: 'opencode-cli', probe: true }])
+    expect(registered).toEqual([
+      { kind: 'claude-cli', probe: true },
+      { kind: 'codex-cli', probe: true },
+      { kind: 'opencode-cli', probe: true },
+      { kind: 'agy-cli', probe: true }
+    ])
   })
 
   it('cómo se lanza el ayudante: el ejecutable de Aula en modo Node con out/main/aula-mcp.js', () => {

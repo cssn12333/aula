@@ -140,3 +140,58 @@ export function openCodeConfigJSON(servers: MCPServerSpec[], allowWeb: boolean, 
 export function defuseOpenCode(text: string): string {
   return text.replaceAll('{env:', '{​env:').replaceAll('{file:', '{​file:')
 }
+
+// MARK: Antigravity CLI
+
+export const ANTIGRAVITY_MCP_TIMEOUT_SEC = 600
+
+/** Normaliza los nombres de servidores MCP evitando colisiones tras `sanitizeName`. */
+export function antigravityServerEntries(servers: readonly MCPServerSpec[]): { name: string; server: MCPServerSpec }[] {
+  const used = new Set<string>()
+  const out: { name: string; server: MCPServerSpec }[] = []
+  for (const server of servers) {
+    const base = sanitizeName(server.name) || 'server'
+    let name = base
+    let suffix = 2
+    while (used.has(name)) name = `${base}_${suffix++}`
+    used.add(name)
+    out.push({ name, server })
+  }
+  return out
+}
+
+/** `<workspace>/.agents/mcp_config.json` efímero para `agy`: registra herramientas `eager` si el servidor las declara. */
+export function antigravityMCPConfig(servers: readonly MCPServerSpec[], timeoutSeconds = ANTIGRAVITY_MCP_TIMEOUT_SEC): string {
+  const entries: Record<string, unknown> = {}
+  for (const { name, server } of antigravityServerEntries(servers)) {
+    const entry: Record<string, unknown> = {
+      command: server.command,
+      args: server.args ?? [],
+      env: server.env ?? {},
+      timeoutSeconds
+    }
+    if (server.eagerTools?.length) {
+      const tools: Record<string, { eager: boolean }> = {}
+      for (const toolName of server.eagerTools) if (toolName) tools[toolName] = { eager: true }
+      if (Object.keys(tools).length > 0) entry.tools = tools
+    }
+    entries[name] = entry
+  }
+  return compactJSON({ mcpServers: entries })
+}
+
+/** Ajustes efímeros (`--settings`) para `agy`: bloquea shell, archivos y navegador, y solo permite MCP (y `read_url` si `allowWeb`). */
+export function antigravitySettingsJSON(servers: readonly MCPServerSpec[], workingDirectory: string, allowWeb: boolean): string {
+  const serverNames = antigravityServerEntries(servers).map((e) => e.name)
+  const allow = serverNames.map((n) => `mcp(${n}/*)`)
+  if (allowWeb) allow.push('read_url(*)')
+  const deny = ['command(*)', 'write_file(*)', 'read_file(*)', 'execute_url(*)', 'download_url(*)']
+  if (!allowWeb) deny.push('read_url(*)')
+  return compactJSON({
+    allowNonWorkspaceAccess: false,
+    disableSlashCommands: true,
+    trustedWorkspaces: [workingDirectory],
+    toolPermission: 'request-review',
+    permissions: { allow, deny }
+  })
+}
