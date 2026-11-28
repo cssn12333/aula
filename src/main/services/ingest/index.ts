@@ -148,7 +148,7 @@ export { readDocument, readWeb, documentFromText, tidyDocument } from './pipelin
 export { EmptySourceError, loadSourcePages, moveSourceToPack, newSourceID, registerSource, removeSourceFromPack, saveIngestedSource, type SavedSource, type SaveSourceOptions, type StoredPages } from './sourceStore'
 export { loadChunks, allChunks, sourceDirectory, chunksPath, pagesPath, searchIndexPath, SOURCES_DIR, CHUNKS_FILE, PAGES_FILE, INDEX_FILE } from './packFiles'
 export { configureOcr, ocrConfiguration, defaultOcrEngine, defaultOcrLanguages, tesseractLanguage, TesseractEngine, type OcrEngine, type OcrLine, type OcrRawResult, type TesseractOptions } from './extract/ocr'
-export { isNonPublicAddress, nodeTransport, validateURL, type DnsLookup, type HttpRequest, type HttpResponse, type HttpTransport } from './extract/web'
+export { isNonPublicAddress, isTunVirtualAddress, nodeTransport, validateURL, type DnsLookup, type HttpRequest, type HttpResponse, type HttpTransport } from './extract/web'
 export type { ProgressCallback } from './core/progress'
 export { setDefaultRasterizer } from './options'
 export { setIngestRunner, ingestRunner, canDelegate, type IngestRunner } from './runner'

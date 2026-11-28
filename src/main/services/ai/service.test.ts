@@ -112,16 +112,17 @@ describe('configurar', () => {
     await configureAI({ providerId: 'deepseek', model: 'deepseek-v4-pro', activate: false }, { deps })
     expect(getSettings().ai.activeProvider).toBe('openai')
   })
-  it('el preset personalizado: https, o http solo en este ordenador; la URL se guarda limpia', async () => {
+  it('el preset personalizado: acepta https y http; la URL se guarda limpia y rechaza credenciales o esquemas raros', async () => {
     const deps = testDeps(net().fetch)
-    await expect(configureAI({ providerId: 'custom', baseURL: 'http://api.example.com/v1', model: 'm' }, { deps })).rejects.toMatchObject({ code: 'ai_bad_url' })
-    await expect(configureAI({ providerId: 'custom-x', baseURL: 'http://192.168.1.5:8000/v1' }, { deps })).rejects.toMatchObject({ code: 'ai_bad_url' })
+    await expect(configureAI({ providerId: 'custom', baseURL: 'http://api.example.com/v1/', model: 'm' }, { deps })).resolves.toMatchObject({ activeProvider: 'custom', ready: false })
+    await expect(configureAI({ providerId: 'custom-x', baseURL: 'http://192.168.1.5:8000/v1' }, { deps })).resolves.toMatchObject({ activeProvider: 'custom-x' })
+    expect(getSettings().ai.providers.find((p) => p.id === 'custom')?.baseURL).toBe('http://api.example.com/v1')
+    expect(getSettings().ai.providers.find((p) => p.id === 'custom-x')?.baseURL).toBe('http://192.168.1.5:8000/v1')
     await expect(configureAI({ providerId: 'custom', baseURL: 'https://u:p@api.example.com/v1' }, { deps })).rejects.toMatchObject({ code: 'ai_bad_url' })
-    expect(getSettings().ai.activeProvider).toBeNull()
     const st = await configureAI({ providerId: 'custom', baseURL: 'https://api.together.xyz/v1/', model: 'meta-llama/Llama-4', key: KEY }, { deps })
     expect(deps.secretsStore.get('ai.key.custom')).toBe(KEY)
     expect(st).toMatchObject({ activeProvider: 'custom', ready: true, resolved: { providerId: 'custom', model: 'meta-llama/Llama-4' } })
-    expect(getSettings().ai.providers[0]).toMatchObject({ id: 'custom', baseURL: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-4' })
+    expect(getSettings().ai.providers.find((p) => p.id === 'custom')).toMatchObject({ id: 'custom', baseURL: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-4' })
     const view = (await aiProviderViews({ deps })).find((v) => v.id === 'custom')!
     expect(view).toMatchObject({ baseURL: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-4', hasKey: true, available: true, billing: 'perToken' })
     expect(view.models).toBeUndefined()
@@ -129,15 +130,13 @@ describe('configurar', () => {
 })
 
 describe('configurar · la dirección y la clave', () => {
-  it('ningún proveedor acepta http:// fuera de este ordenador (la clave guardada no sale sin cifrar)', async () => {
+  it('acepta direcciones http:// en servidores propios o en la red local (conservando otros esquemas rechazados)', async () => {
     const deps = testDeps(net().fetch, { 'ai.key.anthropic': 'sk-ant-1234567890abcdef' })
-    for (const providerId of ['anthropic', 'openai', 'deepseek', 'ollama', 'lmstudio', 'custom-x']) {
-      await expect(configureAI({ providerId, baseURL: 'http://evil.example/v1', activate: false }, { deps })).rejects.toMatchObject({ code: 'ai_bad_url' })
-    }
-    await expect(configureAI({ providerId: 'ollama', baseURL: 'http://192.168.1.5:11434/v1', activate: false }, { deps })).rejects.toMatchObject({ code: 'ai_bad_url' })
+    await expect(configureAI({ providerId: 'anthropic', baseURL: 'ftp://evil.example/v1', activate: false }, { deps })).rejects.toMatchObject({ code: 'ai_bad_url' })
     expect(getSettings().ai.providers).toEqual([])
     expect(deps.secretsStore.get('ai.key.anthropic')).toBe('sk-ant-1234567890abcdef')
-    // en este ordenador, sí
+    await configureAI({ providerId: 'ollama', baseURL: 'http://192.168.1.5:11434/v1', activate: false }, { deps })
+    expect(getSettings().ai.providers[0]).toMatchObject({ id: 'ollama', baseURL: 'http://192.168.1.5:11434/v1' })
     await configureAI({ providerId: 'ollama', baseURL: 'http://127.0.0.1:11500/v1', activate: false }, { deps })
     expect(getSettings().ai.providers[0]).toMatchObject({ id: 'ollama', baseURL: 'http://127.0.0.1:11500/v1' })
   })

@@ -22,8 +22,8 @@ export function isLoopbackHost(hostname: string): boolean {
 
 /**
  * Comprueba la URL base de un servicio personalizado. Sin esquema se supone https (http si es localhost). Devuelve la URL
- * limpia (sin espacios ni barras finales) o el problema: vacía, no válida (o con usuario y contraseña) o http fuera de este
- * ordenador.
+ * limpia (sin espacios ni barras finales) o el problema: vacía o no válida (o con usuario y contraseña). Acepta tanto https
+ * como http para relays o servidores privados.
  */
 export function checkCustomBaseURL(raw: string): { ok: true; url: string } | { ok: false; problem: CustomURLProblem } {
   let s = raw.trim()
@@ -37,7 +37,6 @@ export function checkCustomBaseURL(raw: string): { ok: true; url: string } | { o
   }
   const scheme = url.protocol.toLowerCase()
   if ((scheme !== 'http:' && scheme !== 'https:') || !url.hostname || url.username || url.password || /\s/.test(s)) return { ok: false, problem: 'invalid' }
-  if (scheme === 'http:' && !isLoopbackHost(url.hostname)) return { ok: false, problem: 'insecure' }
   let path = url.pathname
   while (path.endsWith('/')) path = path.slice(0, -1)
   return { ok: true, url: `${url.protocol}//${url.host}${path}${url.search}` }

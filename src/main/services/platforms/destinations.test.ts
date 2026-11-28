@@ -53,6 +53,33 @@ describe('accountIsOnLocalNetwork', () => {
     expect(await accountIsOnLocalNetwork('http://canvas.localhost:5555', resolver)).toBe(true)
     expect(await accountIsOnLocalNetwork('https://school.instructure.com', resolver)).toBe(false)
   })
+
+  it('bajo modo TUN / Fake-IP o VPN permite Moodle y SSO sin bloquear, conservando loopback/metadatos bloqueados', async () => {
+    const tunDns: Record<string, string[]> = {
+      'moodle.uni.edu': ['198.18.0.7'],
+      'login.microsoftonline.com': ['fdfe:dcba:9876::5'],
+      'aadcdn.msftauth.net': ['fc00::10'],
+      'sso.campus.edu': ['100.64.1.2'],
+      'vpn-sso.uni.edu': ['10.20.30.40'],
+      'meta.evil.example': ['169.254.169.254'],
+      'loop.evil.example': ['127.0.0.1']
+    }
+    const tunResolver = async (h: string): Promise<string[]> => tunDns[h] ?? []
+    const g = createDestinationGuard({ resolver: tunResolver })
+
+    expect(await accountIsOnLocalNetwork('https://moodle.uni.edu', tunResolver)).toBe(false)
+    expect(await g.check('https://moodle.uni.edu/course/view.php', false)).toBeNull()
+    expect(await g.check('https://login.microsoftonline.com/common/oauth2/v2.0/authorize', false)).toBeNull()
+    expect(await g.check('https://aadcdn.msftauth.net/bundle.js', false)).toBeNull()
+    expect(await g.check('https://sso.campus.edu/auth', false)).toBeNull()
+
+    expect(await g.checkSignIn('https://vpn-sso.uni.edu/login', false)).toBeNull()
+    expect(await g.checkSignIn('https://moodle.uni.edu/', false)).toBeNull()
+    expect(await g.checkSignIn('http://127.0.0.1:11434/', false)).not.toBeNull()
+    expect(await g.checkSignIn('http://localhost:3000/', false)).not.toBeNull()
+    expect(await g.checkSignIn('https://meta.evil.example/', false)).not.toBeNull()
+    expect(await g.checkSignIn('https://loop.evil.example/', false)).not.toBeNull()
+  })
 })
 
 describe('A2-P2-10 · una plataforma de la intranet solo abre sus propios servidores', () => {

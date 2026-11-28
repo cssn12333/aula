@@ -7,8 +7,37 @@
 //
 // Única excepción: la cuenta de una plataforma que el propio estudiante configuró EN su red local (un Moodle de la
 // intranet del centro): esa sesión sí llega a la red local (es donde vive su plataforma y su inicio de sesión).
-import { verdictForHost, type Resolver } from '../ingest/extract/web'
+import { isNonPublicAddress, parseIPv4Literal, parseIPv6, verdictForHost, type Resolver } from '../ingest/extract/web'
 import { hostOf } from '@engine/platforms'
+
+const LOCAL_SIGNIN_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa', '.corp', '.intranet', '.private', '.localdomain']
+
+function isLoopbackOrMetadataIPv4(v: number): boolean {
+  const a = (v >>> 24) & 255
+  const b = (v >>> 16) & 255
+  return a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224
+}
+
+/** True for loopback (0/8, 127/8, ::, ::1), link-local/cloud metadata (169.254/16, fe80::/10), or multicast. */
+export function isLoopbackOrMetadataAddress(text: string): boolean {
+  let s = text.trim()
+  const zone = s.indexOf('%')
+  if (zone >= 0) s = s.slice(0, zone)
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1)
+  const v4 = parseIPv4Literal(s)
+  if (v4 !== null) return isLoopbackOrMetadataIPv4(v4)
+  const b = parseIPv6(s)
+  if (!b || b.length !== 16) return false
+  const zero = (from: number, to: number): boolean => b.slice(from, to).every((x) => x === 0)
+  const v4From = (i: number): number => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0
+  if (zero(0, 16) || (zero(0, 15) && b[15] === 1)) return true
+  if (zero(0, 10) && b[10] === 0xff && b[11] === 0xff) return isLoopbackOrMetadataIPv4(v4From(12))
+  if (zero(0, 12)) return true
+  if (b[0] === 0 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12)) return isLoopbackOrMetadataIPv4(v4From(12))
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return true
+  if (b[0] === 0xff) return true
+  return false
+}
 
 export interface DestinationGuardOptions {
   resolver: Resolver
@@ -20,12 +49,15 @@ export interface DestinationGuardOptions {
 export interface DestinationGuard {
   /** null = se puede conectar; si no, por qué no. `allowPrivate` = la sesión de una plataforma de la red local. */
   check(url: string, allowPrivate: boolean): Promise<string | null>
+  /** Relaxed guard for interactive sign-in windows under TUN/VPN proxies (allows domain SSO over private/TUN DNS, still blocks loopback/metadata). */
+  checkSignIn(url: string, allowPrivate: boolean): Promise<string | null>
 }
 
 export function createDestinationGuard(opts: DestinationGuardOptions): DestinationGuard {
   const ttl = opts.ttlMs ?? 60_000
   const now = opts.now ?? Date.now
   const cache = new Map<string, { reason: string | null; at: number }>()
+  const signInCache = new Map<string, { reason: string | null; at: number }>()
   return {
     async check(url, allowPrivate) {
       let u: URL
@@ -44,6 +76,33 @@ export function createDestinationGuard(opts: DestinationGuardOptions): Destinati
       const reason = v.allowed ? null : v.reason
       if (cache.size > 2000) cache.clear()
       cache.set(host, { reason, at: now() })
+      return reason
+    },
+    async checkSignIn(url, allowPrivate) {
+      let u: URL
+      try {
+        u = new URL(url)
+      } catch {
+        return 'invalid address'
+      }
+      if (!/^(https?|wss?):$/.test(u.protocol)) return null
+      if (allowPrivate) return null
+      let host = u.hostname.toLowerCase()
+      if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
+      while (host.endsWith('.')) host = host.slice(0, -1)
+      if (!host) return 'invalid address'
+      if (host === 'localhost' || LOCAL_SIGNIN_SUFFIXES.some((s) => host.endsWith(s)) || (!host.includes('.') && !host.includes(':'))) {
+        return `«${u.hostname}» es una dirección local`
+      }
+      if (parseIPv4Literal(host) !== null || host.includes(':')) {
+        return isNonPublicAddress(host) ? `«${u.hostname}» es una dirección local o privada` : null
+      }
+      const hit = signInCache.get(host)
+      if (hit && now() - hit.at < ttl) return hit.reason
+      const addresses = await opts.resolver(host).catch(() => [] as string[])
+      const reason = addresses.some(isLoopbackOrMetadataAddress) ? `«${u.hostname}» apunta a loopback o metadatos de red` : null
+      if (signInCache.size > 2000) signInCache.clear()
+      signInCache.set(host, { reason, at: now() })
       return reason
     }
   }

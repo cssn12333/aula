@@ -10,7 +10,7 @@ import { readDocument, readWeb } from '../pipeline'
 import { ProgressLog } from '../testing/files'
 import { docx, p } from '../testing/office'
 import { buildPDF } from '../testing/pdf'
-import { acceptLanguage, isNonPublicAddress, parseIPv4Literal, parseIPv6, validateURL, verdictForHost, type HttpRequest, type HttpResponse, type HttpTransport } from './web'
+import { acceptLanguage, isNonPublicAddress, isTunVirtualAddress, parseIPv4Literal, parseIPv6, validateURL, verdictForHost, type HttpRequest, type HttpResponse, type HttpTransport } from './web'
 
 async function rejectsKind(promise: Promise<unknown>, kind: IngestErrorKind, check?: (m: string) => boolean): Promise<void> {
   const e = await promise.then(() => null, (x: unknown) => x)
@@ -48,6 +48,20 @@ describe('Seguridad de direcciones (sin red)', () => {
     expect((await verdictForHost('trampa.example.com', async () => ['93.184.216.34', '10.0.0.7'])).allowed).toBe(false)
     expect((await verdictForHost('bueno.example.com', async () => ['93.184.216.34'])).allowed).toBe(true)
     expect((await verdictForHost('no-resuelve.example.com', noDNS)).allowed).toBe(true)
+  })
+
+  it('dominios que resuelven a IPs virtuales de proxy TUN / Fake-IP sí pasan; literales crudos y loopback/metadatos no', async () => {
+    for (const addr of ['198.18.0.7', '198.19.255.1', '100.64.0.9', '::ffff:198.18.1.2', 'fdfe:dcba:9876::5', 'fc00::123']) {
+      expect(isTunVirtualAddress(addr), addr).toBe(true)
+      expect((await verdictForHost('moodle.uni.edu', async () => [addr])).allowed, addr).toBe(true)
+    }
+    for (const bad of ['127.0.0.1', '10.0.0.1', '192.168.1.1', '169.254.169.254', 'fd00::1', 'fe80::1', '::1']) {
+      expect(isTunVirtualAddress(bad), bad).toBe(false)
+      expect((await verdictForHost('trampa.example.com', async () => [bad])).allowed, bad).toBe(false)
+    }
+    expect((await verdictForHost('198.18.0.1', noDNS)).allowed).toBe(false)
+    expect((await verdictForHost('100.64.0.1', noDNS)).allowed).toBe(false)
+    expect((await verdictForHost('[fc00::1]', noDNS)).allowed).toBe(false)
   })
 
   it('formas de IPv4 e IPv6 y direcciones de conexión', () => {

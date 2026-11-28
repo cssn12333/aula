@@ -53,7 +53,13 @@ export interface BlockedDestination {
 }
 const blockedByWc = new Map<number, BlockedDestination[]>()
 const externalByWc = new Map<number, string[]>()
+const signInWebContents = new Set<number>()
 const MAX_NOTES_PER_WC = 30
+
+/** Marks a WebContents as belonging to an interactive platform sign-in window or its SSO popups. */
+export function markSignInWebContents(webContentsId: number): void {
+  signInWebContents.add(webContentsId)
+}
 
 /** Quién dice la dirección de cada cuenta (el navegador de plataformas). */
 export function setAccountBaseResolver(fn: (accountId: string) => string | null): void {
@@ -160,6 +166,7 @@ export function forgetWebContents(webContentsId: number): void {
   guards.delete(webContentsId)
   blockedByWc.delete(webContentsId)
   externalByWc.delete(webContentsId)
+  signInWebContents.delete(webContentsId)
 }
 
 function track(wcId: number | undefined, reqId: number, start: boolean): void {
@@ -211,9 +218,10 @@ export function platformSession(accountId: string | null): Session {
       callback({ cancel: true })
       return
     }
-    // ni este equipo ni la red local (el nombre se resuelve antes de conectar; cada redirección vuelve a pasar por aquí)
+    // ni este equipo ni la red local (en ventanas interactivas de acceso se permiten proxies TUN/VPN hacia dominios externos)
+    const isSignIn = wcId != null && signInWebContents.has(wcId)
     void mayReachLocalNetwork(ses, accountId, details.url)
-      .then((allowPrivate) => destinations.check(details.url, allowPrivate))
+      .then((allowPrivate) => (isSignIn ? destinations.checkSignIn(details.url, allowPrivate) : destinations.check(details.url, allowPrivate)))
       .then((why) => {
         if (why) {
           log.info(`[platforms] dirección local o privada bloqueada (${safeOrigin(details.url)}): ${why}`)

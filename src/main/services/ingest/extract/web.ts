@@ -113,6 +113,31 @@ export function isNonPublicIPv6(b: number[]): boolean {
   return false
 }
 
+function isTunIPv4(v: number): boolean {
+  const a = (v >>> 24) & 255
+  const b = (v >>> 16) & 255
+  // Clash / Mihomo / Surge / sing-box Fake-IP (198.18.0.0/15) & CGNAT / Tailscale / virtual TUN (100.64.0.0/10)
+  return (a === 198 && (b === 18 || b === 19)) || (a === 100 && b >= 64 && b <= 127)
+}
+
+/** Whether a resolved IP belongs to a TUN / Fake-IP / CGNAT proxy range (never treated as true for raw literal checks in literalVerdict). */
+export function isTunVirtualAddress(text: string): boolean {
+  let s = text.trim()
+  const zone = s.indexOf('%')
+  if (zone >= 0) s = s.slice(0, zone)
+  const v4 = parseIPv4Literal(s)
+  if (v4 !== null) return isTunIPv4(v4)
+  const b = parseIPv6(s)
+  if (!b || b.length !== 16) return false
+  const zero = (from: number, to: number): boolean => b.slice(from, to).every((x) => x === 0)
+  const v4From = (i: number): number => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0
+  if (zero(0, 10) && b[10] === 0xff && b[11] === 0xff) return isTunIPv4(v4From(12)) // ::ffff:a.b.c.d
+  if (b[0] === 0 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12)) return isTunIPv4(v4From(12)) // NAT64
+  if (b[0] === 0xfd && b[1] === 0xfe && b[2] === 0xdc && b[3] === 0xba && b[4] === 0x98 && b[5] === 0x76) return true // fdfe:dcba:9876::/48
+  if (b[0] === 0xfc && (b[1] & 0xc0) === 0) return true // fc00::/18
+  return false
+}
+
 /** ¿La dirección (texto) con la que se conectó es local o privada? */
 export function isNonPublicAddress(text: string): boolean {
   let s = text
@@ -159,7 +184,9 @@ export async function verdictForHost(rawHost: string, resolver: Resolver = syste
   if (quick) return quick
   const addresses = await resolver(rawHost.toLowerCase().replace(/\.+$/, ''))
   // No resuelve: la descarga fallará con su propio mensaje
-  for (const a of addresses) if (isNonPublicAddress(a)) return blocked(L('«%@» apunta a una dirección local o privada', rawHost))
+  for (const a of addresses) {
+    if (isNonPublicAddress(a) && !isTunVirtualAddress(a)) return blocked(L('«%@» apunta a una dirección local o privada', rawHost))
+  }
   return ALLOWED
 }
 
@@ -342,7 +369,7 @@ export async function download(start: URL, options: DownloadOptions): Promise<Do
   options.signal?.addEventListener('abort', onAbort, { once: true })
   const timer = setTimeout(() => { timedOut = true; controller.abort() }, options.totalTimeoutMs ?? 90_000)
   timer.unref?.()
-  const check = options.allowPrivate ? undefined : (address: string): string | null => (isNonPublicAddress(address) ? L('el servidor respondió desde una dirección local o privada') : null)
+  const check = options.allowPrivate ? undefined : (address: string): string | null => (isNonPublicAddress(address) && !isTunVirtualAddress(address) ? L('el servidor respondió desde una dirección local o privada') : null)
   const headers = {
     'User-Agent': 'Aula/2.0 (app de estudio)',
     Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,text/plain;q=0.8,*/*;q=0.5',
@@ -370,8 +397,8 @@ export async function download(start: URL, options: DownloadOptions): Promise<Do
         url = parseURL(next)
         continue
       }
-      // La dirección realmente usada también debe ser pública
-      if (!options.allowPrivate && res.remoteAddress && isNonPublicAddress(res.remoteAddress)) {
+      // La dirección realmente usada también debe ser pública (permitiendo IPs virtuales de proxy TUN si el dominio pasó verdictForHost)
+      if (!options.allowPrivate && res.remoteAddress && isNonPublicAddress(res.remoteAddress) && !isTunVirtualAddress(res.remoteAddress)) {
         res.abort()
         throw blockedURL(L('el servidor respondió desde una dirección local o privada'))
       }

@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { isJSONObject } from '@engine/base/json'
 import { fullText } from '@shared/ingest'
 import { AIError } from '../ai'
-import { isIngestError, isNonPublicAddress, nodeTransport, readInput, validateURL, type DnsLookup, type HttpResponse, type HttpTransport } from '../ingest'
+import { isIngestError, isNonPublicAddress, isTunVirtualAddress, nodeTransport, readInput, validateURL, type DnsLookup, type HttpResponse, type HttpTransport } from '../ingest'
 import { blockedURL, errorMessage } from '../ingest/errors'
 import { systemProxyActive } from '../network'
 import type { ImageResult, WebAccess, WebResult } from './context'
@@ -62,7 +62,7 @@ function webBody(res: HttpResponse): ReadableStream<Uint8Array> {
  *  que se conectó también debe ser pública. Una sola petición, sin seguir redirecciones (las sigue y valida `getPublic`). */
 export function guardedFetch(opts: GuardedFetchOptions = {}): FetchFn {
   const transport = opts.transport ?? nodeTransport
-  const blocked = opts.isBlocked ?? isNonPublicAddress
+  const blocked = opts.isBlocked ?? ((address: string) => isNonPublicAddress(address) && !isTunVirtualAddress(address))
   const why = 'el servidor está en una dirección local o privada'
   return async (url, init) => {
     const res = await transport.request({

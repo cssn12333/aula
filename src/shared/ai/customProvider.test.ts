@@ -10,13 +10,13 @@ describe('URL base del proveedor personalizado', () => {
     expect(checkCustomBaseURL('api.example.com/v1')).toEqual({ ok: true, url: 'https://api.example.com/v1' })
     expect(checkCustomBaseURL('localhost:8000/v1')).toEqual({ ok: true, url: 'http://localhost:8000/v1' })
   })
-  it('http solo para localhost', () => {
+  it('acepta http y https en cualquier host válido', () => {
     expect(checkCustomBaseURL('http://localhost:8080/v1')).toMatchObject({ ok: true })
     expect(checkCustomBaseURL('http://127.0.0.1:1234/v1')).toMatchObject({ ok: true })
     expect(checkCustomBaseURL('http://[::1]:8000/v1')).toMatchObject({ ok: true })
     expect(checkCustomBaseURL('http://vllm.localhost/v1')).toMatchObject({ ok: true })
-    expect(checkCustomBaseURL('http://api.example.com/v1')).toEqual({ ok: false, problem: 'insecure' })
-    expect(checkCustomBaseURL('http://192.168.1.20:8000/v1')).toEqual({ ok: false, problem: 'insecure' })
+    expect(checkCustomBaseURL('http://api.example.com/v1/')).toEqual({ ok: true, url: 'http://api.example.com/v1' })
+    expect(checkCustomBaseURL('http://192.168.1.20:8000/v1')).toEqual({ ok: true, url: 'http://192.168.1.20:8000/v1' })
   })
   it('rechaza lo que no es una URL web', () => {
     expect(checkCustomBaseURL('')).toEqual({ ok: false, problem: 'empty' })

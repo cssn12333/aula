@@ -24,7 +24,7 @@ import {
 } from '@engine/platforms'
 import { log } from '@main/services/log'
 import { AULA_WORLD, hintBannerScript, identityStateScript, rememberMeScript, signInStateScript, successBannerScript } from './scripts'
-import { blockedDestinations, externalSchemes, forgetWebContents, noteExternalScheme, partitionFor, platformSession, safeOrigin } from './sessions'
+import { blockedDestinations, externalSchemes, forgetWebContents, markSignInWebContents, noteExternalScheme, partitionFor, platformSession, safeOrigin } from './sessions'
 import {
   blockedHint, blockedHintRelevant, blockedPageURL, devicePolicyHint, externalAppHint, hopForLog, hopKeyForLog, loopHint, passkeyHint, passkeyHintDue,
   stepHint, type SignInHint
@@ -413,6 +413,7 @@ export function openSignInWindow(opts: SignInOptions): SignInHandle {
   const attach = (key: string, w: BrowserWindow): void => {
     const wc = w.webContents
     const wcId = wc.id
+    markSignInWebContents(wcId)
     wc.once('destroyed', () => forgetWebContents(wcId))
     const onURL = (url: string, isMainFrame: boolean, sameDocument = false): void => {
       if (!isMainFrame) return
