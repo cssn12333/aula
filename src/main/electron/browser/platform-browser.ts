@@ -28,7 +28,7 @@ import { restoreCookies, snapshotCookies } from './cookies'
 import { DownloadManager } from './downloads'
 import { sessionFetch } from './fetch'
 import { ReaderPool, type TabRef } from './pool'
-import { clearPlatformSession, destinationProblem, platformSession, setAccountBaseResolver, setDownloadRouter } from './sessions'
+import { clearPlatformSession, destinationProblem, markSignInWebContents, platformSession, setAccountBaseResolver, setDownloadRouter } from './sessions'
 import { openSignInWindow } from './signin'
 import type { ReaderTab } from './tab'
 
@@ -492,6 +492,7 @@ export class PlatformBrowser {
     if (this.quitting || this.controller.isSigningIn(account.id)) return false
     const ref = { accountId: account.id, tab: SILENT_TAB }
     const tab = this.pool.get(ref)
+    markSignInWebContents(tab.id)
     try {
       return await tab.run(async () => {
         try {

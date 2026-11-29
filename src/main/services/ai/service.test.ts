@@ -125,7 +125,12 @@ describe('configurar', () => {
     expect(getSettings().ai.providers.find((p) => p.id === 'custom')).toMatchObject({ id: 'custom', baseURL: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-4' })
     const view = (await aiProviderViews({ deps })).find((v) => v.id === 'custom')!
     expect(view).toMatchObject({ baseURL: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-4', hasKey: true, available: true, billing: 'perToken' })
+    expect(view.reasoningOptions.map((o) => o.value)).toEqual(['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
     expect(view.models).toBeUndefined()
+    // Venice sin metadatos del catálogo conserva la lista de razonamiento vacía
+    await configureAI({ providerId: 'custom', baseURL: 'https://api.venice.ai/api/v1', model: 'zai-org-glm-5-1', key: KEY }, { deps })
+    const veniceView = (await aiProviderViews({ deps })).find((v) => v.id === 'custom')!
+    expect(veniceView.reasoningOptions).toEqual([])
   })
 })
 
@@ -257,7 +262,8 @@ describe('elegir desde un dispositivo', () => {
     const deps = testDeps(mf.fetch)
     await configureAI({ providerId: 'custom', baseURL: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-4', key: KEY }, { deps })
     await chooseAI({ providerId: 'custom', model: 'qwen/qwen4' }, { deps })
-    expect(getSettings().ai.providers[0]).toMatchObject({ id: 'custom', baseURL: 'https://api.together.xyz/v1', model: 'qwen/qwen4' })
+    await chooseAI({ providerId: 'custom', reasoning: 'high', activate: false }, { deps })
+    expect(getSettings().ai.providers[0]).toMatchObject({ id: 'custom', baseURL: 'https://api.together.xyz/v1', model: 'qwen/qwen4', reasoning: 'high' })
     await expect(chooseAI({ providerId: 'custom', model: 'no-esta' }, { deps })).rejects.toMatchObject({ code: 'invalid_args' })
     // la dirección y la clave siguen siendo las del Mac
     expect(deps.secretsStore.get('ai.key.custom')).toBe(KEY)

@@ -14,7 +14,7 @@ import type { SSEEvent } from '../http/sse'
 import type { ChatStreamDecoder } from '../http/streaming'
 import { fromStreamError, type ErrorContext } from '../http/providerErrors'
 import type { ProviderConfig } from './config'
-import { modelOrDefault, reasoningCapabilitiesFor, reasoningEffortFor } from './config'
+import { declaredReasoningCapabilitiesFor, modelOrDefault, reasoningEffortFor } from './config'
 import { cutText, hasImages, noAnswerText, noMessagesError, noModelError, noVisionError, repairToolPairing } from './common'
 import { ThinkingVault } from './memory'
 import { CACHEABLE_PREFIX_MIN_CHARS, OpenAIPromptCache } from './openaiRequest'
@@ -147,7 +147,7 @@ export function responsesBody(config: ProviderConfig, request: ChatRequest, stre
   const reasoning: JSONObject = {}
   if (effort) reasoning.effort = effort
   // solo los modelos con razonamiento admiten un resumen
-  if (effort !== 'none' && (effort !== undefined || (reasoningCapabilitiesFor(config, model)?.efforts.length ?? 0) > 0)) reasoning.summary = 'auto'
+  if (effort !== 'none' && (effort !== undefined || (declaredReasoningCapabilitiesFor(config, model)?.efforts.length ?? 0) > 0)) reasoning.summary = 'auto'
   if (Object.keys(reasoning).length) b.reasoning = reasoning
   return applyExtraBody(b, request.extraBody)
 }

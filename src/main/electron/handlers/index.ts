@@ -1,4 +1,5 @@
 // Registro de todos los dominios del IPC. Cada dominio añade UNA línea aquí.
+import { platformBrowser } from '../browser'
 import { register as app } from './app'
 import { register as settings } from './settings'
 import { register as updates } from './updates'
@@ -37,7 +38,7 @@ export function registerAllHandlers(): void {
   assistant()
   achievements()
   search()
-  secrets()
+  secrets({ onUnlocked: () => { void platformBrowser().controller.snapshotAll().catch(() => undefined) } })
   power()
   remote()
   live()

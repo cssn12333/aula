@@ -82,6 +82,18 @@
     "advanced": "Advanced options",
     "model": "Model",
     "reasoning": "Reasoning",
+    "reasoningLevels": {
+      "auto": "Automatic",
+      "none": "No reasoning",
+      "enabled": "Enabled",
+      "minimal": "Minimum",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Maximum",
+      "ultra": "Ultra"
+    },
     "budget": "Daily spending cap",
     "budgetNone": "No cap",
     "parallel": "Agents at once when creating a course",

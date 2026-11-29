@@ -10,6 +10,7 @@ import type { AIProviderView, ModelCatalogView } from '@shared/ai/views'
 import type { ModelInfo } from '@shared/ai/types'
 import { validateAPIKey } from '@shared/ai/apiKey'
 import { CUSTOM_PROVIDER_ID, checkCustomBaseURL } from '@shared/ai/customProvider'
+import { CUSTOM_REASONING_EFFORTS } from '@shared/ai/reasoning'
 import { aiClient } from '@renderer/lib/aiClient'
 import { useRpc } from '@renderer/lib/useRpc'
 import { useSettings } from '@renderer/lib/settings'
@@ -148,7 +149,11 @@ export function ReasoningSelect({ provider, onChanged }: { provider?: AIProvider
         className="flex-1 min-w-0 max-w-[280px]"
         value={value}
         onChange={(v) => void choose(v)}
-        options={reasoningOptions.map((o) => ({ value: String(o.value), label: o.label, hint: o.value === 'auto' ? t('ai.models.reasoningAuto') : undefined }))}
+        options={reasoningOptions.map((o) => ({
+          value: String(o.value),
+          label: t(`ai.reasoningLevels.${o.value}`, { defaultValue: o.label }),
+          hint: o.value === 'auto' ? t('ai.models.reasoningAuto') : undefined
+        }))}
       />
     </div>
   )
@@ -164,6 +169,7 @@ export function CustomProvider({ current, onSaved }: { current?: AIProviderView;
   const [open, setOpen] = useState(false)
   const [url, setUrl] = useState(current?.baseURL ?? '')
   const [model, setModel] = useState(current?.model ?? '')
+  const [reasoning, setReasoning] = useState<string>(current?.reasoning ?? 'auto')
   const [key, setKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -171,7 +177,21 @@ export function CustomProvider({ current, onSaved }: { current?: AIProviderView;
     if (open) return
     setUrl(current?.baseURL ?? '')
     setModel(current?.model ?? '')
-  }, [open, current?.baseURL, current?.model])
+    setReasoning(current?.reasoning ?? 'auto')
+  }, [open, current?.baseURL, current?.model, current?.reasoning])
+
+  const reasoningChoices = current?.reasoningOptions?.length
+    ? current.reasoningOptions.map((o) => ({
+        value: String(o.value),
+        label: t(`ai.reasoningLevels.${o.value}`, { defaultValue: o.label }),
+        hint: o.value === 'auto' ? t('ai.models.reasoningAuto') : undefined
+      }))
+    : (['auto', ...CUSTOM_REASONING_EFFORTS] as const).map((v) => ({
+        value: v,
+        label: t(`ai.reasoningLevels.${v}`),
+        hint: v === 'auto' ? t('ai.models.reasoningAuto') : undefined
+      }))
+  const effectiveReasoning = reasoningChoices.some((o) => o.value === reasoning) ? reasoning : 'auto'
 
   const save = async (el: HTMLElement) => {
     const u = checkCustomBaseURL(url)
@@ -186,7 +206,14 @@ export function CustomProvider({ current, onSaved }: { current?: AIProviderView;
     setError(null)
     try {
       // la clave va en la misma llamada: si la dirección cambia de servidor, la guardada se borra
-      await aiClient.configure({ providerId: CUSTOM_PROVIDER_ID, baseURL: u.url, model: model.trim(), activate: false, ...(cleanKey ? { key: cleanKey } : {}) })
+      await aiClient.configure({
+        providerId: CUSTOM_PROVIDER_ID,
+        baseURL: u.url,
+        model: model.trim(),
+        reasoning: effectiveReasoning === 'auto' ? '' : effectiveReasoning,
+        activate: false,
+        ...(cleanKey ? { key: cleanKey } : {})
+      })
       if (!model.trim()) {
         // sin modelo: el primero de la lista del servicio (los que admiten herramientas van delante)
         const first = await aiClient.models(CUSTOM_PROVIDER_ID, true).then((c) => (c.source === 'api' ? c.models[0]?.id : undefined)).catch(() => undefined)
@@ -222,6 +249,12 @@ export function CustomProvider({ current, onSaved }: { current?: AIProviderView;
                 onChange={(e) => { setKey(e.target.value); setError(null) }}
                 placeholder={current?.hasKey ? t('ai.custom.keyKept', { hint: current.keyHint ?? '' }) : t('ai.custom.keyPlaceholder')}
                 icon={<Icon name="key" size={14} />}
+              />
+              <Select
+                label={t('ai.reasoning')}
+                value={effectiveReasoning}
+                onChange={(v) => { setReasoning(v); setError(null) }}
+                options={reasoningChoices}
               />
               <AnimatePresence>
                 {error && (

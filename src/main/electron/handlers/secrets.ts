@@ -30,9 +30,10 @@ function relaunch(): void {
   }, 150)
 }
 
-export function register(): void {
+export function register(opts: { onUnlocked?: () => void } = {}): void {
   handle('secrets.status', (): SecretsState => currentSecretsState())
   handle('secrets.retry', (): SecretsState => {
+    const wasLocked = currentSecretsState().locked
     const s = secretsStateOf(store()?.retry() ?? { locked: false })
     // macOS: reintentar dentro de la misma ejecución nunca vuelve a preguntar al llavero (sin ventana, como servidor, no)
     if (s.needsRestart && keychainNeedsRelaunch() && !isServerMode()) {
@@ -40,6 +41,7 @@ export function register(): void {
       return s
     }
     emit('secrets.changed', s)
+    if (wasLocked && !s.locked) opts.onUnlocked?.()
     return s
   })
   handle('secrets.reset', (): SecretsState => {
@@ -49,6 +51,7 @@ export function register(): void {
     if (r.movedTo) log.warn('[secretos] se empezó de cero (archivo anterior apartado)')
     const out: SecretsState = { ...secretsStateOf(r.status), ...(r.movedTo ? { movedTo: r.movedTo.split(/[\\/]/).pop() } : {}) }
     emit('secrets.changed', out)
+    if (!out.locked) opts.onUnlocked?.()
     return out
   })
   // las sesiones de las plataformas pasan a pausa (macOS, llavero denegado): la interfaz lo avisa igual que el almacén

@@ -147,3 +147,29 @@ describe('secrets.reset', () => {
     expect(relaunch).not.toHaveBeenCalled()
   })
 })
+
+describe('onUnlocked', () => {
+  it('solo avisa cuando el almacén pasa de bloqueado a abierto (retry o reset)', () => {
+    const onUnlocked = vi.fn()
+    register({ onUnlocked })
+    try {
+      asPlatform('win32')
+      readable = false
+      deniedStore(false)
+      expect(call('secrets.retry').locked).toBe(true)
+      expect(onUnlocked).not.toHaveBeenCalled()
+
+      readable = true
+      expect(call('secrets.retry')).toEqual({ locked: false })
+      expect(onUnlocked).toHaveBeenCalledTimes(1)
+
+      onUnlocked.mockClear()
+      readable = false
+      deniedStore(false)
+      expect(call('secrets.reset')).toMatchObject({ locked: false })
+      expect(onUnlocked).toHaveBeenCalledTimes(1)
+    } finally {
+      register()
+    }
+  })
+})

@@ -1,7 +1,9 @@
 // Configuración completa de un proveedor (la de los ajustes + los valores del preset), como `ProviderConfig` de Swift.
 import type { AIProviderKind } from '@shared/settings/ai'
+import { isCustomProviderID } from '@shared/ai/customProvider'
 import type { ReasoningCapabilities } from '@shared/ai/reasoning'
-import { AUTOMATIC_EFFORT, knownReasoningCapabilities, validatedEffort } from '@shared/ai/reasoning'
+import { AUTOMATIC_EFFORT, CUSTOM_REASONING_EFFORTS, knownReasoningCapabilities, reasoningCaps, validatedEffort } from '@shared/ai/reasoning'
+import { hostOf } from '../http/endpoints'
 
 export interface ProviderConfig {
   id: string
@@ -30,10 +32,25 @@ export interface ProviderConfig {
   executable?: string
 }
 
-/** Niveles que admite un modelo: el catálogo manda; sin él, solo capacidades comprobadas de endpoints oficiales. */
-export function reasoningCapabilitiesFor(config: ProviderConfig, model?: string): ReasoningCapabilities | undefined {
+/** Niveles que declara el catálogo o la documentación oficial para este proveedor y modelo. */
+export function declaredReasoningCapabilitiesFor(config: ProviderConfig, model?: string): ReasoningCapabilities | undefined {
   const m = model || config.model
   return config.reasoningCapabilitiesByModel?.[m] ?? knownReasoningCapabilities(m, { kind: config.kind, baseURL: config.baseURL })
+}
+
+function customFallbackReasoningCapabilities(config: ProviderConfig): ReasoningCapabilities | undefined {
+  if (!isCustomProviderID(config.id)) return undefined
+  if (config.kind !== 'openai-compatible' && config.kind !== 'anthropic') return undefined
+  const host = hostOf(config.baseURL)
+  if (host === 'api.venice.ai' || host === 'openrouter.ai') return undefined
+  return reasoningCaps([...CUSTOM_REASONING_EFFORTS])
+}
+
+/** Niveles que admite un modelo: el catálogo o la lista conocida mandan; los servicios propios exponen niveles configurables por defecto. */
+export function reasoningCapabilitiesFor(config: ProviderConfig, model?: string): ReasoningCapabilities | undefined {
+  const declared = declaredReasoningCapabilitiesFor(config, model)
+  if (declared && declared.efforts.length > 0) return declared
+  return customFallbackReasoningCapabilities(config) ?? declared
 }
 
 /** El esfuerzo guardado si el modelo lo admite (`undefined` = automático o no compatible: no se envía). */

@@ -533,6 +533,27 @@ describe('el razonamiento elegido llega a la petición', () => {
     // otro servidor compatible: nada de Venice
     expect((await first(venice({ baseURL: 'https://api.together.xyz/v1' }))).venice_parameters).toBeUndefined()
   })
+  it('servicio propio (custom): permite elegir esfuerzo en Chat Completions y en Responses API', async () => {
+    const customChat = (o: Partial<ProviderConfig> = {}): ProviderConfig => ({
+      id: 'custom', kind: 'openai-compatible', label: 'Pasarela propia', baseURL: 'http://10.0.0.5:8080/v1',
+      model: 'gpt-5.4', secretRef: 'test-key', extraHeaders: {}, supportsTools: true, supportsVision: false,
+      supportsStreaming: true, supportsJSONMode: false, enabled: true, ...o
+    })
+    expect((await first(customChat({ reasoning: 'high' }))).reasoning_effort).toBe('high')
+    expect((await first(customChat({ reasoning: 'auto' }))).reasoning_effort).toBeUndefined()
+
+    const customResponses = (reasoning: string): ProviderConfig => customChat({
+      reasoning,
+      extraHeaders: { 'x-aula-openai-api': 'responses' }
+    })
+    const rHigh = modelFor(customResponses('high'), [sseReply(responsesOK)])
+    await rHigh.model.complete({ model: '', messages: [msg.user('Hola')], timeoutSec: 10 })
+    expect((rHigh.mf.requests[0].body as Body).reasoning).toEqual({ effort: 'high', summary: 'auto' })
+
+    const rAuto = modelFor(customResponses('auto'), [sseReply(responsesOK)])
+    await rAuto.model.complete({ model: '', messages: [msg.user('Hola')], timeoutSec: 10 })
+    expect((rAuto.mf.requests[0].body as Body).reasoning).toBeUndefined()
+  })
   it('Venice: si un servidor rechaza venice_parameters, se quita y se reintenta', async () => {
     const cfg = venice()
     const { mf, model } = modelFor(cfg, [jsonReply('{"error":{"message":"Unrecognized request argument supplied: venice_parameters"}}', 400), okReply(cfg)])

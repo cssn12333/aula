@@ -32,7 +32,11 @@ export async function snapshotCookies(account: PlatformAccount): Promise<boolean
   const ses = platformSession(account.id)
   try {
     const all = await ses.cookies.get({})
-    return saveCookieSnapshot(account.id, all.map(toLike), Date.now(), { priorityHosts: priorityHosts(account) })
+    const saved = saveCookieSnapshot(account.id, all.map(toLike), Date.now(), { priorityHosts: priorityHosts(account) })
+    if (saved) {
+      try { await ses.cookies.flushStore() } catch { /* nada */ }
+    }
+    return saved
   } catch (err) {
     log.warn(`[platforms] no se pudieron copiar las cookies (${account.id}):`, err instanceof Error ? err.message : String(err))
     return false

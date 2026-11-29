@@ -82,6 +82,18 @@
     "advanced": "高级选项",
     "model": "模型",
     "reasoning": "推理强度",
+    "reasoningLevels": {
+      "auto": "自动",
+      "none": "关闭思考",
+      "enabled": "开启",
+      "minimal": "极低",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "xhigh": "超高",
+      "max": "最高",
+      "ultra": "极致"
+    },
     "budget": "每日消费上限",
     "budgetNone": "不设上限",
     "parallel": "创建课程时的并行 Agent 数",

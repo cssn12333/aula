@@ -12,6 +12,9 @@ export interface ReasoningCapabilities {
 
 export const AUTOMATIC_EFFORT = 'automatic'
 
+/** Niveles de razonamiento ofrecidos por defecto para servicios personalizados configurados por el usuario. */
+export const CUSTOM_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
 /** Limpia los niveles (minúsculas, sin vacíos, sin «automatic», sin repetidos) y valida el predeterminado. */
 export function reasoningCaps(efforts: string[], defaultEffort?: string | null, thinkingTypes?: string[] | null): ReasoningCapabilities {
   const seen = new Set<string>()
