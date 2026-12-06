@@ -158,13 +158,15 @@ describe('biblioteca y curso', () => {
 
   it('avisa de cada escritura de este proceso', () => {
     const l = lib()
-    const seen: string[] = []
-    l.onPackWrite = (id) => seen.push(id)
+    const seen: { id: string; kind: string }[] = []
+    l.onPackWrite = (id, kind) => seen.push({ id, kind })
     const store = l.createPack(makePack({ id: '', title: 'Avisos' }))
     store.saveSkill(makeSkill({ id: 'a', title: 'A' }))
     store.updateProgress((p) => { p.xp = 1 })
     expect(seen.length).toBeGreaterThanOrEqual(3)
-    expect(new Set(seen)).toEqual(new Set(['avisos']))
+    expect(new Set(seen.map((x) => x.id))).toEqual(new Set(['avisos']))
+    expect(seen.filter((x) => x.kind === 'progress')).toHaveLength(1)
+    expect(seen.filter((x) => x.kind === 'pack').length).toBeGreaterThanOrEqual(2)
   })
 
   it('borrar manda el curso a la papelera o, si falla, a «Eliminados»', async () => {

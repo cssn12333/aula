@@ -9,7 +9,7 @@ import { parseJSON } from '@engine/base/json'
 import {
   CALENDAR_FILE_SCHEMA, CalendarError, CalendarMessages, calendarFileText, decodeCalendarFile, emptyCalendarFile, type CalendarFile
 } from '@engine/calendar'
-import { keepDamagedCopy, readWithBackup, writeFileAtomic } from '../fs'
+import { backupPath, keepDamagedCopy, readWithBackup, writeFileAtomic } from '../fs'
 import { log } from '../log'
 import type { ChangeHistory } from '../store/history/changeHistory'
 import { ChangeContext } from '../store/history/context'
@@ -48,7 +48,7 @@ export class CalendarStore {
   /** El archivo; si está dañado, su versión anterior (`.bak`); vacío si no existe o no hay nada legible (con `problem`). */
   read(): CalendarFile {
     this.problem = undefined
-    if (!existsSync(this.fileURL)) return emptyCalendarFile()
+    if (!existsSync(this.fileURL) && !existsSync(backupPath(this.fileURL))) return emptyCalendarFile()
     const r = readWithBackup(this.fileURL, (text) => this.parse(text))
     if (r) {
       if (r.fromBackup) log.warn('Calendario: calendar.json no se podía leer; uso su copia anterior')
@@ -70,9 +70,11 @@ export class CalendarStore {
   }
 
   /** Para escribir: un archivo dañado se recupera de su copia anterior; si no hay, se aparta y se avisa. Uno de una versión
-   * más nueva no se toca. */
-  private readForWrite(): CalendarFile {
-    if (!existsSync(this.fileURL)) return emptyCalendarFile()
+   * más nueva no se toca. No borra `calendar.json` antes de ejecutar `body(f)` para evitar pérdidas si `body` lanza. */
+  private readForWrite(): { file: CalendarFile; fromBackup: boolean; beforeBytes: Buffer | null } {
+    if (!existsSync(this.fileURL) && !existsSync(backupPath(this.fileURL))) {
+      return { file: emptyCalendarFile(), fromBackup: false, beforeBytes: null }
+    }
     const r = readWithBackup(this.fileURL, (text) => this.parse(text))
     if (!r) {
       const name = this.keepDamaged() ?? 'calendar.json.damaged'
@@ -83,27 +85,28 @@ export class CalendarStore {
     }
     const f = r.value
     if (f.schema > CALENDAR_FILE_SCHEMA) throw CalendarError.invalid(CalendarMessages.newerVersion)
-    // el dañado ya tiene su copia aparte; se quita para que la escritura no lo guarde como la «versión anterior» buena
-    if (r.fromBackup) rmSync(this.fileURL, { force: true })
-    return f
+    let beforeBytes: Buffer | null = null
+    try {
+      beforeBytes = readFileSync(r.fromBackup ? backupPath(this.fileURL) : this.fileURL)
+    } catch {
+      beforeBytes = Buffer.from(calendarFileText(f), 'utf8')
+    }
+    return { file: f, fromBackup: r.fromBackup, beforeBytes }
   }
 
   /** Lee, modifica y guarda de forma atómica (seguro frente a otros procesos). Si `body` lanza, no se escribe nada. */
   modify<T>(body: (f: CalendarFile) => T): T {
     mkdirSync(this.root, { recursive: true })
     return withFileLock(this.lockPath, () => {
-      const f = this.readForWrite()
+      const { file: f, fromBackup, beforeBytes } = this.readForWrite()
       const out = body(f)
       f.schema = CALENDAR_FILE_SCHEMA
       const data = Buffer.from(calendarFileText(f), 'utf8')
       // lo que cambia Aula (chat, tutor) va al historial; lo del estudiante, no
       const history = ChangeContext.current ? this.history() : undefined
-      let before: Buffer | null = null
-      if (history) {
-        try { before = readFileSync(this.fileURL) } catch { before = null }
-      }
-      writeFileAtomic(this.fileURL, data, { backup: true })
-      history?.record({ file: this.fileURL, before, after: data, domain: 'calendar', lockFile: this.lockPath })
+      // Si se recuperó del .bak, no pisamos la copia buena con el calendar.json dañado al guardar
+      writeFileAtomic(this.fileURL, data, { backup: !fromBackup })
+      history?.record({ file: this.fileURL, before: beforeBytes, after: data, domain: 'calendar', lockFile: this.lockPath })
       this.onWrite?.()
       return out
     })

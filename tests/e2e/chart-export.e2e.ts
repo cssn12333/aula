@@ -15,7 +15,7 @@ import { go, homeWithDemoCourse } from './helpers'
 import { finishChartSaveObservation, installChartSaveObservation, type ChartSaveObservation } from './chart-save-observation'
 
 const PACK = 'exam-2-math112', SKILL = 'reference-angles'
-interface Audit { id: number; shown: number; destroyed: boolean; defaultSession: boolean; calls: Array<{ method: string; input?: unknown; result?: unknown; error?: string; startedAt?: number; finishedAt?: number }>; isolation?: unknown }
+interface Audit { id: number; shown: number; destroyed: boolean; defaultSession: boolean; cleared?: number; calls: Array<{ method: string; input?: unknown; result?: unknown; error?: string; startedAt?: number; finishedAt?: number }>; isolation?: unknown }
 interface MainAudit { chartAudit: Audit[]; holdChart?: boolean; releaseChart?: () => void }
 const pngHash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 
@@ -55,6 +55,17 @@ async function start(home: string, dpr2: boolean, pageZoom = 1): Promise<{ app: 
         const wc = window.webContents
         const audit: Audit = { id: wc.id, shown: 0, destroyed: false, defaultSession: wc.session === session.defaultSession, calls: [] }
         state.chartAudit.push(audit)
+        const s = wc.session as unknown as Record<string, unknown>
+        if (!s.__aulaChartClearWrapped) {
+          s.__aulaChartClearWrapped = true
+          for (const key of ['clearStorageData', 'clearCache', 'closeAllConnections']) {
+            const orig = (s[key] as (...args: unknown[]) => Promise<unknown>).bind(wc.session)
+            s[key] = async (...args: unknown[]) => {
+              try { return await orig(...args) }
+              finally { const last = state.chartAudit.at(-1); if (last) last.cleared = (last.cleared ?? 0) + 1 }
+            }
+          }
+        }
         window.on('show', () => { audit.shown++ }); wc.once('destroyed', () => { audit.destroyed = true })
         const execute = wc.executeJavaScript.bind(wc)
         wc.executeJavaScript = (async (code: string, gesture?: boolean) => {
@@ -207,7 +218,8 @@ async function hoverData(page: Page, body: Locator, fixture: ChartFixture): Prom
 
 async function choosePng(page: Page, figure: Locator): Promise<void> {
   await action(figure).focus(); await action(figure).press('ArrowDown')
-  await page.getByRole('menuitem', { name: /^(Save|Guardar) PNG/ }).press('Enter')
+  const png = page.getByRole('menuitem', { name: /^(Save|Guardar) PNG/ })
+  await expect(png).toBeFocused(); await png.press('Enter')
 }
 async function releaseCapture(app: ElectronApplication): Promise<void> {
   await app.evaluate(() => { const state = globalThis as unknown as MainAudit; state.holdChart = false; state.releaseChart?.(); delete state.releaseChart })
@@ -229,11 +241,12 @@ test('Chart PNG: cancelar navegación y diálogo permite reintentar sin cambiar 
     await expect(busy).toHaveAttribute('aria-disabled', 'true'); await busy.press('ArrowDown')
     await expect(page.getByRole('menuitem')).toHaveCount(0)
     await go(page, { name: 'home' })
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1 && ((globalThis as unknown as MainAudit).chartAudit[0]?.cleared ?? 0) >= 3)).toBe(true)
     expect(existsSync(canceled)).toBe(false); await releaseCapture(app)
 
     await go(page, { name: 'study', id: PACK, mode: 'learn', skill: SKILL })
     await expect(figure.locator('[data-chart-export-body]')).toBeVisible(); await page.evaluate('document.fonts.ready')
+    await page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     const progressPath = join(source.home, 'Packs', PACK, 'progress.json'), before = readFileSync(progressPath, 'utf8')
     await destination(app, null); await choosePng(page, figure)
     await expect.poll(() => app.evaluate(() => (globalThis as unknown as MainAudit).chartAudit.length)).toBe(2)

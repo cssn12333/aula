@@ -72,4 +72,18 @@ describe('archivos que dio el estudiante', () => {
     expect(small.allows(a)).toBe(false)
     expect(small.allows(b) && small.allows(c)).toBe(true)
   })
+
+  it('aísla los permisos por dispositivo: un dispositivo remoto no puede usar rutas locales ni de otro dispositivo', () => {
+    const localFile = put(join(base, 'local.pdf'))
+    const dev1File = put(join(base, 'dev1.pdf'))
+    expect(grants.grant(localFile)).toBe(true)
+    expect(grants.grant(dev1File, 'dev1')).toBe(true)
+    expect(grants.allows(localFile)).toBe(true)
+    expect(grants.allows(localFile, 'dev1')).toBe(false)
+    expect(grants.allows(dev1File, 'dev1')).toBe(true)
+    expect(grants.allows(dev1File, 'dev2')).toBe(false)
+    expect(grants.allows(dev1File)).toBe(false)
+    grants.revokeScope('dev1')
+    expect(grants.allows(dev1File, 'dev1')).toBe(false)
+  })
 })

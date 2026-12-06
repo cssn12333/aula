@@ -1,8 +1,9 @@
 // Cerrojo entre procesos (la app y el ayudante MCP escriben en los mismos cursos). Port de FileLock (BaseKit/FileIO.swift):
 // Swift usaba flock; aquí, una carpeta creada con `mkdir` (atómico) con el pid del dueño. Es reentrante dentro del proceso
 // y se rompe si el dueño murió o lleva demasiado tiempo (un cierre a lo bruto no deja el curso bloqueado para siempre).
+import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const held = new Map<string, number>()
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
@@ -53,17 +54,18 @@ export function lockIsBusy(err: unknown, platform: string = process.platform): b
   return platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')
 }
 
-function acquire(lockDir: string, opts: LockOptions): void {
+function acquire(lockDir: string, opts: LockOptions): string {
   const timeout = opts.timeoutMs ?? 15_000
   const stale = opts.staleMs ?? 60_000
   const deadline = Date.now() + timeout
+  const token = randomBytes(8).toString('hex')
   mkdirSync(dirname(lockDir), { recursive: true })
   let wait = 2
   for (;;) {
     try {
       mkdirSync(lockDir)
-      try { writeFileSync(join(lockDir, 'owner'), `${process.pid} ${Date.now()}`) } catch { /* sin dueño escrito: caduca por tiempo */ }
-      return
+      try { writeFileSync(join(lockDir, 'owner'), `${process.pid} ${Date.now()} ${token}`) } catch { /* sin dueño escrito: caduca por tiempo */ }
+      return token
     } catch (err) {
       if (!lockIsBusy(err)) throw err
     }
@@ -89,33 +91,46 @@ function acquire(lockDir: string, opts: LockOptions): void {
   }
 }
 
+/** Comprueba que el cerrojo sigue siendo nuestro (evita borrar el de otro proceso si caducó tras suspender el equipo). */
+function stillOwnedBy(lockDir: string, token: string): boolean {
+  try {
+    const parts = readFileSync(join(lockDir, 'owner'), 'utf8').trim().split(/\s+/)
+    return parts.length >= 3 ? parts[2] === token : true
+  } catch {
+    return false
+  }
+}
+
 /** Ejecuta `body` con el cerrojo `lockDir` tomado (reentrante en el mismo proceso). */
 export function withFileLock<T>(lockDir: string, body: () => T, opts: LockOptions = {}): T {
-  const depth = held.get(lockDir) ?? 0
+  const key = resolve(lockDir)
+  const depth = held.get(key) ?? 0
   if (depth > 0) {
-    held.set(lockDir, depth + 1)
-    try { return body() } finally { held.set(lockDir, held.get(lockDir)! - 1) }
+    held.set(key, depth + 1)
+    try { return body() } finally { held.set(key, held.get(key)! - 1) }
   }
-  acquire(lockDir, opts)
-  held.set(lockDir, 1)
+  const token = acquire(key, opts)
+  held.set(key, 1)
   try {
     return body()
   } finally {
-    held.delete(lockDir)
-    try { rmSync(lockDir, { recursive: true, force: true }) } catch { /* nada */ }
+    held.delete(key)
+    if (stillOwnedBy(key, token)) {
+      try { rmSync(key, { recursive: true, force: true }) } catch { /* nada */ }
+    }
   }
 }
 
 /** Con varios cerrojos a la vez (en orden, para no bloquearse entre procesos). */
 export function withFileLocks<T>(lockDirs: string[], body: () => T, opts: LockOptions = {}): T {
-  const sorted = [...new Set(lockDirs)].sort()
+  const sorted = [...new Set(lockDirs.map((d) => resolve(d)))].sort()
   const run = (i: number): T => (i >= sorted.length ? body() : withFileLock(sorted[i], () => run(i + 1), opts))
   return run(0)
 }
 
 /** Carpeta de cerrojo que corresponde a un archivo `.lock` de Swift (`.lock` → `.aula-lock`). */
 export function lockDirFor(path: string): string {
-  if (path.endsWith('/.lock') || path === '.lock') return path.slice(0, -'.lock'.length) + '.aula-lock'
+  if (/[\\/]\.lock$/.test(path) || path === '.lock') return path.slice(0, -'.lock'.length) + '.aula-lock'
   if (path.endsWith('.progress.lock')) return path.slice(0, -'.progress.lock'.length) + '.aula-progress-lock'
   return path
 }

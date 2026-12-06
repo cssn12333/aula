@@ -68,7 +68,10 @@
     "generic": "Algo salió mal",
     "retry": "Vuelve a intentarlo en un momento.",
     "screen": "Esta pantalla no se pudo mostrar. Tus cursos y tu progreso están a salvo.",
-    "details": "Detalles técnicos"
+    "details": "Detalles técnicos",
+    "reloadApp": "Recargar Aula",
+    "goHome": "Ir a Hoy",
+    "reconnecting": "Reconectando con Aula…"
   },
   "approval": {
     "action": {
@@ -87,11 +90,15 @@
   "aiConsent": {
     "title": "Antes de usar la IA",
     "lead": "Para responderte, corregir tus respuestas y crear tus cursos, Aula en tu Mac envía datos a una IA de terceros:",
+    "leadWin": "Para responderte, corregir tus respuestas y crear tus cursos, Aula en tu PC con Windows envía datos a una IA de terceros:",
+    "leadLinux": "Para responderte, corregir tus respuestas y crear tus cursos, Aula en tu equipo Linux envía datos a una IA de terceros:",
     "leadServer": "Para responderte, corregir tus respuestas y crear tus cursos, tu servidor de Aula envía datos a una IA de terceros:",
     "usesAnswers": "lo que escribes y añades desde aquí, y lo que haga falta de tus cursos, tu progreso y lo que Aula recuerda de ti",
     "usesRecordings": "las grabaciones que añadas, para transcribirlas",
     "policy": "Cada servicio trata esos datos según su propia política de privacidad. Luum Labs no recibe nada.",
     "change": "Puedes elegir otra IA en Ajustes → Tu IA o, en el Mac, un modelo que funciona en el propio Mac.",
+    "changeWin": "Puedes elegir otra IA en Ajustes → Tu IA o, en tu PC con Windows, un modelo que funciona en el propio PC.",
+    "changeLinux": "Puedes elegir otra IA en Ajustes → Tu IA o, en tu equipo Linux, un modelo que funciona en ese mismo equipo.",
     "changeServer": "Puedes elegir otra IA en Ajustes → Tu IA o un modelo que funciona en el propio servidor.",
     "privacy": "Política de privacidad",
     "accept": "Continuar",

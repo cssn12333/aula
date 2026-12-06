@@ -7,7 +7,7 @@
 // abre nunca (DangerClassifier + guarda de red); lo demás que no es de lectura pide permiso al estudiante (ApprovalBroker:
 // sin respuesta a tiempo = denegado). Las contraseñas no se leen ni se escriben nunca.
 import { tr } from '@shared/ai/i18n'
-import { app, powerMonitor } from 'electron'
+import { powerMonitor } from 'electron'
 import type { PlatformAccount } from '@shared/settings/platforms'
 import type { PlatformAccountView, PlatformApprovalRequest, PlatformApprovalResolution, PlatformCourse, PlatformProbeResult } from '@shared/platforms/types'
 import {
@@ -16,6 +16,7 @@ import {
   type PageInfo, type PageLink, type PageReading
 } from '@engine/platforms'
 import { AulaError, invalidArgs } from '@main/services/errors'
+import { registerShutdownHook } from '../shutdown'
 import { log } from '@main/services/log'
 import { listAccounts, getAccount, requireAccount } from '@main/services/platforms/accounts'
 import { PlatformController, type PlatformBrowserAdapter } from '@main/services/platforms/controller'
@@ -536,23 +537,7 @@ export function platformBrowser(): PlatformBrowser {
   return instance
 }
 
-/** Al salir de la app: copia final de las cookies antes de cerrar (una sola vez, con tope de tiempo).
- *  Empieza en cuanto se pide salir y la salida la espera justo al final (`will-quit`). Antes se cancelaba `before-quit` y se
- *  volvía a llamar a app.quit(): con un SIGTERM (kill, cierre de sesión, herramientas) esa segunda salida no llegaba a
- *  terminar y Aula seguía viva (J4-11). */
+/** Al salir de la app: copia final de las cookies antes de cerrar, coordinada con el resto de servicios en `shutdown.ts`. */
 export function installQuitHook(browser: PlatformBrowser): void {
-  let pending: Promise<void> | null = null
-  let done = false
-  const start = (): Promise<void> => (pending ??= browser.shutdown().catch((err) => log.warn('[platforms] al salir:', err)))
-  app.on('before-quit', () => void start())
-  app.on('will-quit', (e) => {
-    if (done) return
-    e.preventDefault()
-    const cap = new Promise<void>((r) => setTimeout(r, 4000))
-    // app.exit y no app.quit: los demás «will-quit» ya han corrido (no se repiten) y «quit» sigue emitiéndose (actualizaciones)
-    void Promise.race([start(), cap]).finally(() => {
-      done = true
-      app.exit(0)
-    })
-  })
+  registerShutdownHook('platforms', () => browser.shutdown())
 }

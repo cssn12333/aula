@@ -49,7 +49,7 @@ const integrityNote = () => tr('_Te ayudo a entenderla y a organizarte; la entre
 // MARK: Recordatorios
 
 /** El recordatorio de un evento (entrega, examen o prueba) N horas antes. */
-export function reminder(e: RoutineEvent, slot: AutomationSlot, course: PackSummary | undefined, now: number, tz: string): Composed {
+export function reminder(e: RoutineEvent, _slot: AutomationSlot, course: PackSummary | undefined, now: number, tz: string): Composed {
   const start = effectiveStart(e, tz)
   const left = (start - now) / 1000
   const soon = left <= 3 * 3600

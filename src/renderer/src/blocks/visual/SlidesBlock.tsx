@@ -136,7 +136,7 @@ function Thumbnails({ deck, index, onPick }: { deck: Deck; index: number; onPick
   const strip = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = strip.current?.children[index] as HTMLElement | undefined
-    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+    el?.scrollIntoView({ behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth', block: 'nearest', inline: 'center' })
   }, [index])
   return (
     <div ref={strip} className="flex gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 pt-0.5 [scrollbar-width:none]">

@@ -7,7 +7,7 @@
 //  - cuando el proceso principal del hijo termina, se mata a los descendientes que haya dejado (así las tuberías llegan a EOF);
 //  - al salir la app se matan todos los hijos vivos (nada de agentes huérfanos gastando suscripción);
 //  - nunca se usa un shell: los argumentos llegan tal cual (en Windows, los `.cmd` de npm se resuelven a `node script.js`).
-import { spawn, execFileSync, type ChildProcess as NodeChildProcess } from 'node:child_process'
+import { spawn, execFile, type ChildProcess as NodeChildProcess } from 'node:child_process'
 import { accessSync, constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs'
 import { constants as osConstants } from 'node:os'
 import { dirname, join, extname, delimiter } from 'node:path'
@@ -113,12 +113,20 @@ export function resolveLaunch(executable: string, args: string[], env: Record<st
   return { file: shim, args }
 }
 
-/** El destino de un envoltorio `.cmd` de npm (`"%dp0%\node_modules\…\cli.js" %*`), o `undefined`. */
+/** El destino de un envoltorio `.cmd` de npm (`"%dp0%\node_modules\…\cli.js" %*` o `%NPM_CLI_JS%`), o `undefined`. */
 export function parseCmdShim(text: string, folder: string): string | undefined {
   const m = /"%(?:~?dp0)%\\?([^"]+?)"\s+%\*/i.exec(text) ?? /"%~dp0\\?([^"]+?)"\s+%\*/i.exec(text)
-  if (!m) return undefined
-  const target = join(folder, m[1].replace(/\\/g, '/'))
-  return existsSync(target) ? target : undefined
+  if (m) {
+    const target = join(folder, m[1].replace(/\\/g, '/'))
+    if (existsSync(target)) return target
+  }
+  // npm.cmd oficial de Node en Windows usa SET "NPM_CLI_JS=%~dp0\node_modules\npm\bin\npm-cli.js"
+  const varRef = /SET\s+"?(\w+)=%(?:~?dp0)%\\?([^"\r\n]+)"?/i.exec(text)
+  if (varRef) {
+    const target = join(folder, varRef[2].replace(/\\/g, '/'))
+    if (existsSync(target)) return target
+  }
+  return undefined
 }
 
 function findOnPath(name: string, env: Record<string, string>): string | undefined {
@@ -140,7 +148,8 @@ function signalNumber(name: NodeJS.Signals | null): number | undefined {
 function taskkill(pid: number, force: boolean): void {
   const exe = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
   try {
-    execFileSync(exe, ['/PID', String(pid), '/T', ...(force ? ['/F'] : [])], { stdio: 'ignore', windowsHide: true, timeout: 5000 })
+    // Asíncrono para no bloquear el hilo principal de Electron hasta 5 s en Windows
+    execFile(exe, ['/PID', String(pid), '/T', ...(force ? ['/F'] : [])], { windowsHide: true, timeout: 5000 }, () => { /* ya terminó */ })
   } catch {
     /* ya terminó */
   }

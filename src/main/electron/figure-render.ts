@@ -13,7 +13,9 @@ import { FigureRenderJobs, type FigureRenderJob, type FigureRenderOwner } from '
 import { FIGURE_RENDER_URL, FIGURE_RENDER_CSP, figureAssetName, loadFigureAssets } from '@main/services/figures/render-assets'
 import { checkRenderSize, figureCaptureSize, privatePngSize } from '@main/services/figures/render-size'
 
-const jobs = new FigureRenderJobs(20_000, () => performance.now(), 1000), partition = `aula-figure-${randomUUID()}`
+// En Windows bajo carga, clearStorageData/clearCache tras destruir la ventana puede superar 1 s; 4 s evita envenenar la sesión en falso.
+const CLEANUP_RESERVE_MS = 4000
+const jobs = new FigureRenderJobs(20_000, () => performance.now(), CLEANUP_RESERVE_MS), partition = `aula-figure-${randomUUID()}`
 let isolated: Promise<Session> | undefined, sessionPoisoned = false
 const invalid = () => new AulaError('invalid_args', tr('No se puede exportar esa figura.', 'This figure cannot be exported.'))
 const failed = () => new AulaError('render_failed', tr('No se pudo preparar la figura.', 'The figure could not be prepared.'))
@@ -57,7 +59,7 @@ async function clearSession(s: Session, remaining: number): Promise<void> {
   try {
     await Promise.race([
       Promise.all([s.clearStorageData(), s.clearCache(), s.closeAllConnections()]),
-      new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(failed()), Math.max(0, Math.min(1000, remaining))) })
+      new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(failed()), Math.max(0, Math.min(CLEANUP_RESERVE_MS, remaining))) })
     ])
   } catch (error) {
     // No se crea otra partición ni se reutiliza almacenamiento cuya limpieza no pudo verificarse.

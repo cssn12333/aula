@@ -39,6 +39,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
+        with:
+          go-version-file: native/tsnet/go.mod
+          cache-dependency-path: native/tsnet/go.sum
       - run: npm ci
       - name: Build the Linux sidecars
         if: runner.os == 'Linux'

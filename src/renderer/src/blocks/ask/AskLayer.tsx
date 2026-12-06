@@ -239,22 +239,38 @@ function AskHost({ block, ctx, onAsk, children }: { block: Block; ctx: BlockCont
   }, [surfaceOf])
 
   const active = open || marks.length > 0
-  // mientras hay marcas, se sigue a lo que se amplía y se mueve (un fotograma cada vez, sin pintar si no cambia)
+  // mientras hay marcas, sigue cambios reales de tamaño/transform/scroll sin un bucle RAF perpetuo a 60–120 fps
   useLayoutEffect(() => {
     if (!slots || !active) return
     let raf = 0
-    const tick = (): void => {
+    const measure = (): void => {
+      raf = 0
       const surf = surfaceOf()
-      if (surf) {
-        const lr = slots.layer.getBoundingClientRect()
-        const sr = surf.getBoundingClientRect()
-        const f = { x: sr.left - lr.left, y: sr.top - lr.top, w: sr.width, h: sr.height }
-        setFrame((p) => (p && Math.abs(p.x - f.x) < 0.25 && Math.abs(p.y - f.y) < 0.25 && Math.abs(p.w - f.w) < 0.25 && Math.abs(p.h - f.h) < 0.25 ? p : f))
-      }
-      raf = requestAnimationFrame(tick)
+      if (!surf) return
+      const lr = slots.layer.getBoundingClientRect()
+      const sr = surf.getBoundingClientRect()
+      const f = { x: sr.left - lr.left, y: sr.top - lr.top, w: sr.width, h: sr.height }
+      setFrame((p) => (p && Math.abs(p.x - f.x) < 0.25 && Math.abs(p.y - f.y) < 0.25 && Math.abs(p.w - f.w) < 0.25 && Math.abs(p.h - f.h) < 0.25 ? p : f))
     }
-    tick()
-    return () => cancelAnimationFrame(raf)
+    const schedule = (): void => {
+      if (!raf) raf = requestAnimationFrame(measure)
+    }
+    measure()
+    const ro = new ResizeObserver(schedule)
+    ro.observe(slots.layer)
+    const surf = surfaceOf()
+    if (surf && surf !== slots.layer) ro.observe(surf)
+    const mo = new MutationObserver(schedule)
+    mo.observe(slots.canvas, { attributes: true, attributeFilter: ['style', 'class', 'transform', 'viewBox'], subtree: true })
+    window.addEventListener('resize', schedule, { passive: true })
+    window.addEventListener('scroll', schedule, { capture: true, passive: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+      mo.disconnect()
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('scroll', schedule, { capture: true })
+    }
   }, [slots, active, surfaceOf])
 
   // sin nada que siga al zoom (las marcas se quedarían donde estaban), el zoom con la rueda espera a que se cierre

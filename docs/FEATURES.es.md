@@ -114,14 +114,14 @@ Cada ejercicio tiene además un tutor al lado. Ve el ejercicio y tu respuesta, y
 - **Aula siempre activa** (opcional): con la ventana cerrada, Aula puede mandarte un resumen por la mañana, mirar tu
   plataforma, recordarte las entregas y escribir un resumen semanal. Todo llega a *Novedades*, y se para hasta el día
   siguiente cuando gasta su presupuesto diario.
-- **Tu iPad y tu iPhone** (opcional, con Aula en un Mac): abre Aula desde tus dispositivos mientras tus cursos, tu IA y
-  tus datos se quedan en el Mac. En el iPad, la app entera; en el iPhone, Aula como tu asistente (lo que hizo, lo que
-  hay pendiente, el chat y el calendario). Los dispositivos llegan al Mac por tu red privada de Tailscale y se vinculan
+- **Tu iPad, tu iPhone y tu Android** (opcional, con Aula en Mac, Windows o Linux): abre Aula desde tus dispositivos mientras tus cursos, tu IA y
+  tus datos se quedan en tu ordenador. En iPad y tabletas, la app entera; en móvil, Aula como tu asistente (lo que hizo, lo que
+  hay pendiente, el chat y el calendario). Los dispositivos llegan a tu equipo por tu red privada de Tailscale y se vinculan
   una vez con un código. Desde ahí también puedes abrir el navegador de Aula en vivo: iniciar sesión en tu plataforma
   estando fuera de casa, o hacer tú una tarea y pasársela a Aula para que la revise antes de enviarla. Un dispositivo
-  vinculado también abre Ajustes con la parte de uso diario (qué IA usar entre las que están listas en el Mac,
-  apariencia, idioma, *Aula siempre activa*, memoria); las claves, las plataformas y tus datos se gestionan en el Mac.
-  Más en [docs/DEVICES.md](DEVICES.md). La app de Android funciona igual ([native/android](../native/android/README.md)).
+  vinculado también abre Ajustes con la parte de uso diario (elegir IA, modelo y razonamiento, cargar/descargar modelos en LM Studio,
+  apariencia, idioma, *Aula siempre activa*, memoria), y desde el equipo puedes concederle el permiso opcional **Gestionar IA**;
+  las plataformas y tus datos siguen gestionándose en el ordenador. Más en [docs/DEVICES.md](DEVICES.md) y [native/android](../native/android/README.md).
 - **Aula como servidor** (opcional): Aula sin ventana en un equipo siempre encendido (un servidor en casa, un NAS, un
   contenedor Linux: `ghcr.io/luumlabs/aula-server`), y la usas solo desde tus dispositivos. El primero que vinculas es
   su propietario y lleva desde ahí la IA, las plataformas y los dispositivos. Más en [docs/SERVER.md](SERVER.md).
@@ -175,7 +175,7 @@ ya tengas.
 | --- | --- | --- |
 | Suscripción a Claude (Pro o Max) | La herramienta oficial `claude`, con la sesión iniciada | Sin clave de API y sin coste extra. |
 | Suscripción a ChatGPT (Plus o Pro) | *Conectar con ChatGPT* en Aula | Usa Codex, la herramienta oficial de OpenAI. Aula puede descargarlo por ti y comprueba su SHA-256. |
-| Un modelo en tu ordenador | Nada. Aula mira cuánta RAM tiene tu ordenador y te sugiere un modelo que quepa | Un clic descarga el servidor oficial de `llama.cpp` y un modelo verificado (desde 1 GB hasta decenas de GB, según tu ordenador). Después es gratis y funciona sin conexión. También detecta Ollama y LM Studio. |
+| Un modelo en tu ordenador | Nada. Aula mira cuánta RAM tiene tu ordenador y te sugiere un modelo que quepa | Un clic descarga el servidor oficial de `llama.cpp` y un modelo verificado (desde 1 GB hasta decenas de GB, según tu ordenador). Después es gratis y funciona sin conexión. También detecta Ollama y LM Studio, con panel integrado para controlar LM Studio (cargar/descargar modelos, perfiles de contexto, puerto personalizado y descarga de modelos). |
 | Una clave de API | Una clave de Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq, xAI, Xiaomi MiMo, OpenCode Zen o cualquier servicio compatible con OpenAI | Pagas directamente al proveedor. Aula te enseña lo que llevas gastado y puede pararse en un límite diario. Las claves se cifran con el llavero del sistema. |
 
 OpenCode también funciona, si está instalado y con la sesión iniciada.

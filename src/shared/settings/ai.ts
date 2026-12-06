@@ -3,7 +3,7 @@
 export type AIProviderKind = 'auto' | 'openai-compatible' | 'anthropic' | 'claude-cli' | 'codex-cli' | 'opencode-cli' | 'agy-cli' | 'ollama' | 'lmstudio' | 'aula-local'
 
 /** Nivel de razonamiento elegido ('auto' = el del proveedor; solo se envía si el modelo lo admite). */
-export type AIReasoningChoice = 'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'enabled'
+export type AIReasoningChoice = 'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'enabled'
 
 export interface AIProviderConfig {
   /** Id estable (p. ej. 'deepseek', 'openrouter', 'claude-cli', 'custom-1'). */

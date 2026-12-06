@@ -40,8 +40,20 @@ const MIME: Record<string, string> = {
   '.gltf': 'model/gltf+json', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream'
 }
 
+/** CSP de aislamiento para recursos de cursos/documentos (evita XSS same-origin si se abre un SVG/HTML directamente). */
+export const ASSET_CSP = "default-src 'none'; sandbox"
+
+const ACTIVE_ASSET_EXTS = new Set(['.html', '.htm', '.xhtml', '.js', '.mjs', '.xml'])
+
 export function mimeFor(file: string): string {
   return MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
+}
+
+/** Tipo seguro para archivos de cursos/documentos: los formatos web activos se descargan en vez de renderizarse inline. */
+export function assetMimeFor(file: string): { type: string; attachment: boolean } {
+  const ext = extname(file).toLowerCase()
+  if (ACTIVE_ASSET_EXTS.has(ext)) return { type: 'application/octet-stream', attachment: true }
+  return { type: mimeFor(file), attachment: false }
 }
 
 /** app://aula/<ruta> → archivo dentro de `root` (la carpeta out/renderer), o null si sale de ella o no es de la app. */
@@ -84,7 +96,12 @@ export function registerAppProtocol(root = rendererRoot()): void {
       return new Response('Not found', { status: 404 })
     }
     const type = mimeFor(file)
-    const headers: Record<string, string> = { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' }
+    const immutable = new URL(req.url).pathname.startsWith('/assets/')
+    const headers: Record<string, string> = {
+      'content-type': type,
+      'x-content-type-options': 'nosniff',
+      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
+    }
     if (type.startsWith('text/html')) headers['content-security-policy'] = APP_CSP
     return new Response(req.method === 'HEAD' ? null : new Uint8Array(data), { status: 200, headers })
   })
@@ -151,7 +168,15 @@ export function registerAssetProtocol(): void {
     const headers = new Headers(res.headers)
     headers.set('access-control-allow-origin', APP_ORIGIN)
     headers.set('x-content-type-options', 'nosniff')
-    if (!headers.get('content-type')) headers.set('content-type', mimeFor(file))
+    headers.set('content-security-policy', ASSET_CSP)
+    headers.set('referrer-policy', 'no-referrer')
+    const safe = assetMimeFor(file)
+    if (safe.attachment) {
+      headers.set('content-type', safe.type)
+      headers.set('content-disposition', 'attachment')
+    } else if (!headers.get('content-type')) {
+      headers.set('content-type', safe.type)
+    }
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
   })
 }

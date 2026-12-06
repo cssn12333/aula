@@ -107,13 +107,15 @@ export function SunCursor({ enabled, dark, reducedMotion }: { enabled: boolean; 
     const tone = dark ? SUN.dark : SUN.light
     const canvas = document.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
-    Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: '2147483647' })
+    // Oculto en reposo para no mantener una textura GPU a pantalla completa Retina sin nada que dibujar
+    Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: '2147483647', display: 'none' })
     document.body.appendChild(canvas)
     const ctx = canvas.getContext('2d')
     let points: TrailPoint[] = []
     let ripples: { x: number; y: number; t: number }[] = []
     let raf = 0
     let dpr = 1
+    let visible = false
     // Solo limpiamos la región sucia del fotograma anterior en vez de toda la pantalla Retina (ahorra decenas de millones de px/s).
     let dirty: { x: number; y: number; w: number; h: number } | null = null
 
@@ -121,6 +123,18 @@ export function SunCursor({ enabled, dark, reducedMotion }: { enabled: boolean; 
       dpr = Math.min(2, window.devicePixelRatio || 1)
       canvas.width = Math.round(window.innerWidth * dpr)
       canvas.height = Math.round(window.innerHeight * dpr)
+      dirty = null
+    }
+    const showCanvas = (): void => {
+      if (visible) return
+      visible = true
+      if (canvas.width === 0 || canvas.height === 0) size()
+      canvas.style.display = ''
+    }
+    const hideCanvas = (): void => {
+      if (!visible) return
+      visible = false
+      canvas.style.display = 'none'
       dirty = null
     }
     const draw = (): void => {
@@ -187,10 +201,12 @@ export function SunCursor({ enabled, dark, reducedMotion }: { enabled: boolean; 
         expand(r.x - pad, r.y - pad, r.x + pad, r.y + pad)
       }
       dirty = minX <= maxX ? { x: minX - 2, y: minY - 2, w: maxX - minX + 4, h: maxY - minY + 4 } : null
-      // solo sigue mientras quede algo que pintar
+      // solo sigue mientras quede algo que pintar; en reposo ocultamos el lienzo
       if (points.length > 1 || ripples.length) raf = requestAnimationFrame(draw)
+      else hideCanvas()
     }
     const wake = (): void => {
+      showCanvas()
       if (!raf) raf = requestAnimationFrame(draw)
     }
     const move = (e: PointerEvent): void => {

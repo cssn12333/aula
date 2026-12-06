@@ -308,7 +308,10 @@ export async function queryLoginShellPATH(timeoutMs: number): Promise<string | n
   if (!isExecutableFile(shell)) return null
   env.HOME = env.HOME || homedir()
   env.TERM = 'dumb'
-  const script = "printf '%s%s%s' '__AULA_PATH_BEGIN__' \"$PATH\" '__AULA_PATH_END__'"
+  const isFish = /(?:^|[\\/])fish$/.test(shell)
+  const script = isFish
+    ? "printf '%s%s%s' '__AULA_PATH_BEGIN__' (string join : $PATH) '__AULA_PATH_END__'"
+    : "printf '%s%s%s' '__AULA_PATH_BEGIN__' \"$PATH\" '__AULA_PATH_END__'"
   const out = await captureCommand(shell, ['-l', '-i', '-c', script], { env, cwd: homedir(), timeoutMs, maxOutputBytes: 256 * 1024 })
   if (!out) return null
   return parseLoginPATH(out.stdout.toString('utf8'))

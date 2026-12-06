@@ -296,6 +296,13 @@ export function FlipCard({ card, flipped, onFlip, assetUrl }: { card: Flashcard;
         tabIndex={0}
         aria-pressed={flipped}
         aria-label={flipped ? t('cards.back') : t('cards.front')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            e.stopPropagation()
+            onFlip()
+          }
+        }}
         onClick={() => {
           // seleccionar texto de la tarjeta (para copiarlo o preguntar por él) no la gira
           const selection = window.getSelection()

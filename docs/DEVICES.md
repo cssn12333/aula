@@ -1,7 +1,7 @@
 # Aula on your iPad, iPhone and Android
 
 Aula can be used from the student's own iPad, iPhone and Android phone or tablet while everything (courses, the AI, the
-data) stays on their Mac, their Windows PC — or on their own server, with no desktop app at all ([SERVER.md](SERVER.md)). The devices are only a
+data) stays on their Mac, their Windows PC, their Linux computer — or on their own server, with no desktop app at all ([SERVER.md](SERVER.md)). The devices are only a
 window: they reach Aula over the student's private Tailscale network (their own account).
 
 - **iPad**: the whole app, as on the Mac (courses, lessons, practice, chat, calendar, documents).
@@ -41,7 +41,7 @@ On the Mac (`src/main/electron/remote/`, `src/main/services/remote/`):
   `aula-upload://<id>/<name>` reference; the server swaps it for the path of the copy (in the system temp folder,
   swept after 7 days) and registers it as a file the student gave, exactly like a file dropped on the Mac window.
 - **Private network** (`tailnet.ts` + `native/tsnet/`): a Go sidecar built on Tailscale's `tsnet` (ported from Faro)
-  joins the student's tailnet as `aula-mac` (or `aula-windows` on Windows, `aula-server` in server mode) and forwards
+  joins the student's tailnet as `aula-mac` (or `aula-windows` on Windows, `aula-linux` on Linux desktop, `aula-server` in server mode) and forwards
   port 80 to the remote server. It only accepts peers that
   belong to the **same Tailscale user**, proves to itself that the upstream is Aula (HMAC challenge on `/health`)
   before forwarding, and never uploads logs. Tailscale does not need to be installed on the computer (and on Windows,
@@ -58,7 +58,7 @@ its interface shows.
 
 | On a device | What can be done | How the server limits it |
 | --- | --- | --- |
-| **Your AI** | Choose among the AIs that are already ready on the Mac, and their model and reasoning level | `ai.choices` lists only ready providers, without key hints or addresses. `ai.choose` takes `providerId`, `model`, `reasoning`, `activate` and nothing else (a base URL, a key or any other field refuses the call); the provider must be ready on the Mac and the model must be one of its list (`chooseAI` in `services/ai/service.ts`). `ai.models` gives a provider's model list |
+| **Your AI** | Choose among the AIs that are already ready on the host, switch models and reasoning levels, and load/unload models in LM Studio (plus full provider/key/LM Studio management when the host grants the optional per-device **Manage AI** permission) | `ai.choices` lists only ready providers, without key hints or addresses. `ai.choose` takes `providerId`, `model`, `reasoning`, `activate` and nothing else; `ai.models` returns a provider's model list; `lmstudio.status`/`lmstudio.load`/`lmstudio.unload` are allowlisted with strict argument checks. Granting `manageAI` per device on the desktop host opens AI/LM Studio/local-model administration while keeping platforms, device management and data export/delete closed |
 | **Appearance** | Theme, text size, motion | `settings.update` with `general.theme`, `general.textScale` (0.85 to 1.3), `general.motion` |
 | **Language and reminders** | Name, language, daily reminder and its time | `general.name` (up to 80 characters), `general.language`, `general.reminders`, `general.reminderTime` (HH:mm) |
 | **Aula always on** | The switch and quiet hours | `persistent.enabled`, `persistent.quietHours` (`null` or `{ from, to }` in HH:mm) |
@@ -185,7 +185,7 @@ A small SwiftUI app, no third-party packages:
 | `Aula/Shell.js` | What both apps put in the page (Android copies it when building): it makes the page behave like an app (no zoom, no tap flash, only what the interface marks `.selectable` and fields can be selected) and tells the app the page's theme and edge colors |
 | `Aula/Tailnet/TailnetController.swift` | Owns the embedded TailscaleKit node, lists the student's Aulas among the tailnet's machines and dials only their tailnet addresses |
 | `Aula/Tailnet/AulaHosts.swift` | Which machines are the student's Aulas (same Tailscale user, untagged, an Aula's name): pure logic, the same rule as the Android app's `native/tsnet/client` and the desktop; `_verify/verify.sh` tests it |
-| `Aula/Tailnet/LoopbackForwarder.swift` | `127.0.0.1` listener piped through the tailnet. Only connections that present the listener's secret (the `aula_gate` cookie the app sets for the web view, or `_ft` for native requests) are dialed; the port and secret change after a suspension |
+| `Aula/Tailnet/LoopbackForwarder.swift` | `127.0.0.1` listener piped through the tailnet, with a 64 MiB persistent on-disk LRU cache for immutable `/assets/*` bundles so cold launches and port rotations serve the UI with zero Tailscale dials. Only connections that present the listener's secret (the `aula_gate` cookie the app sets for the web view, or `_ft` for native requests) are dialed; the port and secret rotate only when the listener is no longer healthy |
 | `Aula/DemoServer.swift` | The demo (*Try it with an example course*): a tiny HTTP server on `127.0.0.1` that plays back a recording of the real app, so Aula can be tried with no Mac. See below |
 | `Aula/Assets.xcassets` | The app icon in its three looks (light, dark and tinted: the system picks one with its mode; `npx electron scripts/dev/icon/build-icons.mjs` writes them) and the drawings of the connect screen (the arch at each hour and the desk lamp, in light and dark), taken from the real app with `node scripts/dev/ios-art.mjs` |
 | `build-tailscalekit.sh` | Builds `Frameworks/TailscaleKit.xcframework` from Tailscale's official `libtailscale`, with log uploads disabled, Aula's bundle id (`com.luumlabs.aula.TailscaleKit`) and its own privacy manifest (`tailscalekit/PrivacyInfo.xcprivacy`) in each framework, and each framework's debug symbols (`TailscaleKit.framework.dSYM`, made with `dsymutil` before the binary is stripped) inside the xcframework, so Xcode adds them to every archive; then runs `scripts/licenses.mjs` |

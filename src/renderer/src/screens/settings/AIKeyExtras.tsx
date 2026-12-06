@@ -16,11 +16,28 @@ import { useRpc } from '@renderer/lib/useRpc'
 import { useSettings } from '@renderer/lib/settings'
 import { parseDailyBudget } from '@shared/settings/ai'
 
-/** Selector pequeño del modelo de un proveedor con varios modelos conocidos (el recomendado, por defecto). */
-export function ModelSelect({ provider, onChanged }: { provider: AIProviderView; onChanged: () => void }) {
+const DEFAULT_MODEL_TOKEN = '__aula_default_model__'
+
+/** Selector de modelo para cualquier proveedor (API, suscripción CLI o motor local), con actualización opcional en vivo. */
+export function ModelSelect({
+  provider,
+  onChanged,
+  allowDefault = false,
+  refreshable = false
+}: {
+  provider?: AIProviderView
+  onChanged: () => void
+  allowDefault?: boolean
+  refreshable?: boolean
+}) {
   const { t } = useTranslation('settings')
+  const [refreshing, setRefreshing] = useState(false)
+  if (!provider) return null
   const models = provider.models ?? []
-  const value = provider.model ?? provider.defaultModel ?? models[0]?.id ?? ''
+  if (!allowDefault && models.length === 0) return null
+  if (allowDefault && models.length === 0 && !refreshable) return null
+  const current = provider.model ?? ''
+  const value = allowDefault ? (current || DEFAULT_MODEL_TOKEN) : (current || provider.defaultModel || models[0]?.id || '')
   // en los que sirven modelos de varias casas (OpenRouter, Groq, Zen…), cada modelo lleva el logo de quien lo hizo
   const own = logoForProvider(provider)
   const withLogos = models.some((m) => {
@@ -29,9 +46,36 @@ export function ModelSelect({ provider, onChanged }: { provider: AIProviderView;
   })
   const choose = async (id: string) => {
     if (id === value) return
-    // el recomendado se guarda como «sin elegir»: así sigue al preset si Aula lo actualiza
-    await aiClient.select({ providerId: provider.id, model: id === provider.defaultModel ? '' : id, activate: false }).catch(() => undefined)
+    const nextModel = id === DEFAULT_MODEL_TOKEN || (!allowDefault && id === provider.defaultModel) ? '' : id
+    try {
+      await aiClient.select({ providerId: provider.id, model: nextModel, activate: false })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
     onChanged()
+  }
+  const refresh = async () => {
+    setRefreshing(true)
+    try {
+      await aiClient.models(provider.id, true)
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  const options: { value: string; label: string; hint?: string; icon?: React.ReactNode }[] = [
+    ...(allowDefault ? [{ value: DEFAULT_MODEL_TOKEN, label: t('ai.models.default'), hint: t('ai.models.defaultHint') }] : []),
+    ...models.map((m) => ({
+      value: m.id,
+      label: m.label,
+      hint: !allowDefault && m.id === provider.defaultModel ? t('ai.recommended') : m.label !== m.id ? m.id : undefined,
+      icon: withLogos ? <ProviderLogo logo={logoForModel(m.id) ?? 'custom'} size={16} tone="brand" decorative /> : undefined
+    }))
+  ]
+  if (current && !options.some((o) => o.value === current)) {
+    options.push({ value: current, label: current })
   }
   return (
     <div className="basis-full flex items-center gap-2 pl-12">
@@ -40,13 +84,13 @@ export function ModelSelect({ provider, onChanged }: { provider: AIProviderView;
         className="flex-1 min-w-0 max-w-[280px]"
         value={value}
         onChange={(v) => void choose(v)}
-        options={models.map((m) => ({
-          value: m.id,
-          label: m.label,
-          hint: m.id === provider.defaultModel ? t('ai.recommended') : m.label !== m.id ? m.id : undefined,
-          icon: withLogos ? <ProviderLogo logo={logoForModel(m.id) ?? 'custom'} size={16} tone="brand" decorative /> : undefined
-        }))}
+        options={options}
       />
+      {refreshable && (
+        <Tooltip label={t('ai.models.refresh')}>
+          <Button size="sm" variant="plain" loading={refreshing} icon={<Icon name="refresh" size={13} />} aria-label={t('ai.models.refresh')} onClick={() => void refresh()} />
+        </Tooltip>
+      )}
     </div>
   )
 }

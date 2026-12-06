@@ -266,7 +266,6 @@ export function readBoard(px0: Px[], S: number, line: Set<string>, opts: ReadOpt
   }
   const base = new Int16Array(S * S).fill(-1)
   const shade = new Float32Array(S * S)
-  const lightOf = (c: string) => oklch(c)[0]
   for (let i = 0; i < S * S; i++) {
     const c = px[i]
     if (!c) base[i] = 0

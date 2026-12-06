@@ -180,6 +180,8 @@
     "fixRetry": "Try again",
     "fixBudget": "Adjust",
     "onMac": "Fix it in Aula on your Mac.",
+    "onWin": "Fix it in Aula on your Windows PC.",
+    "onLinux": "Fix it in Aula on your Linux computer.",
     "onServer": "The owner of your Aula server fixes it, in Settings."
   },
   "automations": {

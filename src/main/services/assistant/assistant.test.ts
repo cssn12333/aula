@@ -566,7 +566,7 @@ describe('turnos', () => {
 
   it('detener deja lo que llegó; «Continuar» sigue donde se cortó', async () => {
     const { root, lib } = setup()
-    const model = new MockChatModel((req, i) => (i === 0 ? { eventsThenFail: [], error: new Error('nunca') } as Step : { events: reply({ text: 'Sigo: el vértice…' }) }))
+    const model = new MockChatModel((_req, i) => (i === 0 ? { eventsThenFail: [], error: new Error('nunca') } as Step : { events: reply({ text: 'Sigo: el vértice…' }) }))
     const hanging: ChatModel = {
       ...model,
       complete: async (r, o) => {
@@ -853,7 +853,7 @@ describe('turnos', () => {
       prompt: '¿Cuál es la coordenada $x$ del vértice de $f(x) = x^2 - 4x$?', answer: { kind: 'numeric', value: '2' }, level: 1,
       hints: ['Usa $x_v = -b/(2a)$.', 'Aquí $a = 1$ y $b = -4$.'], solution: '$x_v = -(-4)/(2 \\cdot 1) = 2$.'
     }] })
-    const model = new MockChatModel((req, i) => (i === 0 ? { events: reply({ calls: [{ id: 'z1', name: 'make_quiz', args: quiz }] }) } : { events: reply({ text: 'Ahí lo tienes.' }) }))
+    const model = new MockChatModel((_req, i) => (i === 0 ? { events: reply({ calls: [{ id: 'z1', name: 'make_quiz', args: quiz }] }) } : { events: reply({ text: 'Ahí lo tienes.' }) }))
     const { chat, sink } = service(root, lib, model)
     const t = chat.newThread()
     chat.send({ threadId: t.id, text: 'Ponme un test' })

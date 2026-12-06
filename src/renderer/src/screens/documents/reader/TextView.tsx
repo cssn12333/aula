@@ -118,8 +118,8 @@ const TextPage = memo(function TextPage({ page, marks, fontScale }: { page: Docu
       {notes.length > 0 && (
         <div className="absolute right-3 top-3 flex flex-col gap-1.5">
           {notes.map((m) => (
-            <button key={m.id} title={m.note} onClick={() => set({ selectedMark: m.id, showSidebar: true, sidebar: 'marks' })}
-              className="grid h-[22px] w-[22px] place-items-center rounded-full shadow-[var(--e2)] text-[#3a2e10] hover:scale-110 transition-transform" style={{ background: markCSS(m.color) }}>
+            <button key={m.id} type="button" title={m.note} aria-label={m.note || t('marks.note')} onClick={() => set({ selectedMark: m.id, showSidebar: true, sidebar: 'marks' })}
+              className="relative touch-target grid h-[22px] w-[22px] place-items-center rounded-full shadow-[var(--e2)] text-[#3a2e10] hover:scale-110 transition-transform" style={{ background: markCSS(m.color) }}>
               <Icon name="note" size={12} />
             </button>
           ))}

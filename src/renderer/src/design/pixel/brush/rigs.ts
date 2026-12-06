@@ -224,7 +224,7 @@ const FX_DRAW: Record<string, FxDraw> = {
     k.oval(cx - 1, cy + 1.6, 0.9, 0.65, C.teal3, { rot: -0.4, exact: true, n: 10 }).oval(cx + 1, cy + 1.2, 0.9, 0.65, C.teal3, { rot: -0.4, exact: true, n: 10 })
     k.line([[cx - 0.2, cy + 1.5], [cx - 0.2, cy - 2], [cx + 1.8, cy - 2.3], [cx + 1.8, cy + 1.1]], { w: 0.8, color: C.teal3 })
   },
-  drop: (k, cx, cy, w, h) => {
+  drop: (k, cx, cy, _w, h) => {
     const pts: P[] = [[cx, cy - h * 0.6], [cx + 0.75, cy + 0.2], ...arc(cx, cy + 0.35, 0.75, 0.75, 0, Math.PI, 6).slice(1, -1), [cx - 0.75, cy + 0.2]]
     k.fill(C.blue2, pts, { exact: true })
   },
@@ -261,8 +261,8 @@ const FX_DRAW: Record<string, FxDraw> = {
     k.oval(cx, cy, 0.7, 0.7, WHITE, { exact: true, n: 8 })
   },
   zz: (k, cx, cy, w, h) => void k.line([[cx - w / 2, cy - h / 2 + 0.2], [cx + w / 2, cy - h / 2], [cx - w / 2, cy + h / 2], [cx + w / 2, cy + h / 2 - 0.1]], { color: C.stone3, w: 0.8 }),
-  bang: (k, cx, cy, w, h) => void k.line([[cx, cy - h / 2], [cx + 0.1, cy + h / 2 - 1.4]], { color: C.red2, w: 1 }).oval(cx + 0.1, cy + h / 2 - 0.4, 0.5, 0.5, C.red2, { exact: true, n: 8 }),
-  ask: (k, cx, cy, w, h) => {
+  bang: (k, cx, cy, _w, h) => void k.line([[cx, cy - h / 2], [cx + 0.1, cy + h / 2 - 1.4]], { color: C.red2, w: 1 }).oval(cx + 0.1, cy + h / 2 - 0.4, 0.5, 0.5, C.red2, { exact: true, n: 8 }),
+  ask: (k, cx, cy, _w, h) => {
     k.line([[cx - 1.2, cy - h / 2 + 0.9], ...arc(cx, cy - h / 2 + 1, 1.2, 1, Math.PI, Math.PI * 2.35, 7), [cx, cy + 0.6]], { w: 0.8 })
     k.oval(cx, cy + h / 2 - 0.4, 0.45, 0.45, 'ink', { exact: true, n: 8 })
   },

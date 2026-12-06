@@ -13,8 +13,8 @@
 // La API es síncrona, como en Swift: una lectura-modificación-escritura no se intercala con otra del mismo proceso.
 // `pack.json`, `skills/*.json` y `progress.json` guardan su versión anterior (`.<nombre>.bak`): si el principal está dañado se
 // lee esa, y al reescribirlos se conservan las claves de primer nivel que esta versión no conoce.
-import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { IDs } from '@engine/base/ids'
 import {
@@ -22,7 +22,7 @@ import {
   encodeSkill, encodeSourceChunk, makeSkill, makeSkillRef, PACK_SCHEMA, skillCounts, trimAttempts, updateSkillTryIts,
   type ChatThread, type ItemID, type Pack, type Skill, type SourceChunk, type SourceMeta, type StudyProgress
 } from '@shared/schema'
-import { backupPath, writeFileAtomic } from '../fs'
+import { backupPath, renameOver, writeFileAtomic } from '../fs'
 import { log } from '../log'
 import type { ChangeHistory } from './history/changeHistory'
 import { ChangeContext } from './history/context'
@@ -39,6 +39,48 @@ export interface IDRenames {
 
 const nowISO = (): string => new Date().toISOString()
 
+interface CachedFile {
+  mtimeMs: number
+  ctimeMs: number
+  size: number
+  ino: number
+  value: unknown
+}
+
+/** Caché en memoria por ruta + (mtimeMs, ctimeMs, size, ino) para evitar releer y revalidar sin cambios. */
+const fileCache = new Map<string, CachedFile>()
+const FILE_CACHE_MAX = 500
+
+function readCached<T>(file: string): T | undefined {
+  const hit = fileCache.get(file)
+  if (!hit) return undefined
+  try {
+    const st = statSync(file)
+    if (st.mtimeMs === hit.mtimeMs && st.ctimeMs === hit.ctimeMs && st.size === hit.size && st.ino === hit.ino) {
+      return structuredClone(hit.value) as T
+    }
+  } catch {
+    /* el archivo desapareció o cambió */
+  }
+  fileCache.delete(file)
+  return undefined
+}
+
+function storeCached(file: string, value: unknown): void {
+  try {
+    const st = statSync(file)
+    if (fileCache.size >= FILE_CACHE_MAX && !fileCache.has(file)) {
+      const oldest = fileCache.keys().next().value
+      if (oldest !== undefined) fileCache.delete(oldest)
+    }
+    fileCache.set(file, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, value: structuredClone(value) })
+  } catch {
+    fileCache.delete(file)
+  }
+}
+
+export type PackWriteKind = 'pack' | 'progress'
+
 /** Un título de verdad (no vacío ni igual al identificador): solo esos sustituyen al título del plan. */
 export function isRealTitle(title: string, id: ItemID): boolean {
   const t = title.trim()
@@ -54,7 +96,7 @@ export class PackStore {
   /** Dónde se apuntan los cambios que hace Aula (`pack.json` y `skills/*.json`; nunca el progreso). */
   readonly history?: ChangeHistory
   /** Se llama tras cada escritura de este proceso (la biblioteca avisa a la interfaz). */
-  onWrite?: (packId: ItemID) => void
+  onWrite?: (packId: ItemID, kind: PackWriteKind) => void
 
   constructor(id: ItemID, directory: string, history?: ChangeHistory) {
     this.id = id
@@ -91,8 +133,9 @@ export class PackStore {
       if (existsSync(file)) rmSync(file, { force: true })
       rmSync(backupPath(file), { force: true })
     }
+    fileCache.delete(file)
     if (actor && this.history) this.history.record({ file, before, after: data, domain: 'course', courseID: this.id, lockFile: this.packLockPath, actor })
-    this.onWrite?.(this.id)
+    this.onWrite?.(this.id, 'pack')
   }
 
   /** Lo codificado más las claves desconocidas que tenía el archivo. */
@@ -102,9 +145,16 @@ export class PackStore {
 
   /** Lee un JSON del curso con su copia anterior si está dañado. Sin ninguna de las dos, lanza el error del archivo. */
   private loadWithBackup<T>(file: string, decode: (raw: unknown) => T): T {
+    const cached = readCached<T>(file)
+    if (cached !== undefined) return cached
     const r = readDecodedWithBackup(file, decode)
-    if (!r) return decode(readJSONFile(file))
+    if (!r) {
+      const val = decode(readJSONFile(file))
+      storeCached(file, val)
+      return val
+    }
     if (r.fromBackup) log.warn(`${this.id}: ${file.slice(this.directory.length + 1)} estaba dañado; uso su versión anterior${r.damagedCopy ? ' (copia del dañado al lado)' : ''}`)
+    else storeCached(file, r.value)
     return r.value
   }
 
@@ -190,19 +240,22 @@ export class PackStore {
     })
   }
 
-  /** Lee-modifica-guarda una habilidad (crea una vacía si no existe). */
+  /** Lee-modifica-guarda una habilidad (crea una vacía solo si aún no existe en disco). */
   updateSkill<T>(id: ItemID, body: (skill: Skill) => T, opts: { title?: string } = {}): T {
     return withFileLock(this.packLockPath, () => {
       let s: Skill
-      try {
-        s = this.loadSkill(id)
-      } catch {
+      const file = this.skillPath(id)
+      const missing = !existsSync(file) && !existsSync(backupPath(file))
+      if (missing) {
         // habilidad nueva: hereda título, resumen y objetivos del plan del curso (no el id como título)
         let ref
         try { ref = this.loadPack().skills.find((r) => r.id === id) } catch { ref = undefined }
         s = makeSkill({ id, title: opts.title ?? ref?.title ?? id, status: 'draft' })
         if (ref) { s.summary = ref.summary; s.objectives = [...ref.objectives]; s.prerequisites = [...ref.prerequisites] }
         if (s.summary === undefined) delete s.summary
+      } else {
+        // si ya existe pero falla por bloqueo transitorio o error de lectura, no pisamos la habilidad con un borrador vacío
+        s = this.loadSkill(id)
       }
       const r = body(s)
       s.updated = nowISO()
@@ -237,10 +290,13 @@ export class PackStore {
   // MARK: Progreso
 
   loadProgress(): StudyProgress {
+    const cached = readCached<StudyProgress>(this.progressPath)
+    if (cached !== undefined) return cached
     if (!existsSync(this.progressPath)) return emptyProgress()
     const r = readDecodedWithBackup(this.progressPath, decodeProgress)
     if (r) {
       if (r.fromBackup) log.warn(`${this.id}: progress.json estaba dañado; uso su versión anterior${r.damagedCopy ? ` (copia del dañado en ${basename(r.damagedCopy)})` : ''}`)
+      else storeCached(this.progressPath, r.value)
       return r.value
     }
     // ni el archivo ni su copia anterior: se empieza de cero, pero el dañado queda copiado al lado (nunca se pierde en silencio)
@@ -253,11 +309,12 @@ export class PackStore {
     trimAttempts(p)
     const before = readBytesOrNull(this.progressPath)
     writeFileAtomic(this.progressPath, PackStore.keeping(encodeProgress(p), before, (raw) => encodeProgress(decodeProgress(raw))), { backup: true })
+    storeCached(this.progressPath, p)
   }
 
   saveProgress(progress: StudyProgress): void {
     withFileLock(this.progressLockPath, () => this.writeProgress({ ...progress, attempts: [...progress.attempts] }))
-    this.onWrite?.(this.id)
+    this.onWrite?.(this.id, 'progress')
   }
 
   updateProgress<T>(body: (progress: StudyProgress) => T): T {
@@ -267,7 +324,7 @@ export class PackStore {
       this.writeProgress(p)
       return out
     })
-    this.onWrite?.(this.id)
+    this.onWrite?.(this.id, 'progress')
     return r
   }
 
@@ -276,8 +333,9 @@ export class PackStore {
     withFileLock(this.progressLockPath, () => {
       rmSync(this.progressPath, { force: true })
       rmSync(backupPath(this.progressPath), { force: true })
+      fileCache.delete(this.progressPath)
     })
-    this.onWrite?.(this.id)
+    this.onWrite?.(this.id, 'progress')
   }
 
   // MARK: Fuentes
@@ -299,7 +357,16 @@ export class PackStore {
     if (originalPath) {
       const name = basename(originalPath)
       const dest = join(dir, name)
-      if (!existsSync(dest)) copyFileSync(originalPath, dest)
+      if (!existsSync(dest)) {
+        const tmp = join(dir, `.${name}.${randomBytes(4).toString('hex')}.tmp`)
+        try {
+          copyFileSync(originalPath, tmp)
+          renameOver(tmp, dest)
+        } catch (err) {
+          try { rmSync(tmp, { force: true }) } catch { /* nada */ }
+          throw err
+        }
+      }
       m.filename = name
     }
     writeJSONFile(this.chunksPath(m.id), chunks.map(encodeSourceChunk), false)

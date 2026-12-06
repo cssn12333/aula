@@ -121,7 +121,7 @@ export class MemoryDisk {
     const before = actor ? this.read(this.recordsPath) : null
     this.writeData(data, this.recordsPath, { backup: true })
     if (actor && this.history) {
-      this.history.record({ file: this.recordsPath, before: before === null ? null : Buffer.from(before, 'utf8'), after: Buffer.from(data, 'utf8'), domain: 'memory', actor })
+      this.history.record({ file: this.recordsPath, before: before === null ? null : Buffer.from(before, 'utf8'), after: Buffer.from(data, 'utf8'), domain: 'memory', actor, lockFile: this.lockPath })
     }
   }
 

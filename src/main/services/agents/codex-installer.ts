@@ -161,7 +161,7 @@ export class ManagedCodex {
     return rel !== '' && !isAbsolute(rel) && rel.split(sep)[0] !== '..'
   }
 
-  private async resolveAsset(): Promise<EngineAsset> {
+  private async resolveAsset(signal?: AbortSignal): Promise<EngineAsset> {
     if (this.assetOverride) return this.assetOverride
     const triple = codexTriple(this.platform, this.arch)
     if (!triple) {
@@ -173,14 +173,24 @@ export class ManagedCodex {
     const cacheFile = join(this.folder, `release-${this.version}.json`)
     let assets = readJSON<{ assets?: GitHubAsset[] }>(cacheFile)?.assets
     if (!assets?.length) {
+      if (signal?.aborted) throw new CancelledError()
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 30_000)
+      const onAbort = (): void => ctrl.abort()
+      signal?.addEventListener('abort', onAbort, { once: true })
       let res: Response
       try {
         res = await this.fetchImpl(`https://api.github.com/repos/openai/codex/releases/tags/rust-v${encodeURIComponent(this.version)}`, {
-          headers: { accept: 'application/vnd.github+json', 'user-agent': 'Aula/2.0', 'x-github-api-version': '2022-11-28' }
+          headers: { accept: 'application/vnd.github+json', 'user-agent': 'Aula/2.0', 'x-github-api-version': '2022-11-28' },
+          signal: ctrl.signal
         })
       } catch (err) {
+        if (signal?.aborted) throw new CancelledError()
         const reason = err instanceof Error ? err.message : String(err)
         throw new AulaError('local_network', tr(`No pude consultar las versiones de Codex: ${reason}`, `I couldn’t check the Codex versions: ${reason}`))
+      } finally {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
       }
       if (!res.ok) {
         throw new AulaError('local_network', tr(`GitHub respondió ${res.status} al pedir Codex ${this.version}.`, `GitHub answered ${res.status} when asked for Codex ${this.version}.`))
@@ -268,7 +278,7 @@ export class ManagedCodex {
     const recovered = this.binary
     if (recovered) return recovered
     mkdirSync(this.folder, { recursive: true })
-    const asset = await this.resolveAsset()
+    const asset = await this.resolveAsset(signal)
     const sha256 = asset.sha256
     if (!sha256) {
       throw new AulaError(

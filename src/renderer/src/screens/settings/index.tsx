@@ -68,17 +68,30 @@ export default function SettingsScreen() {
     return () => window.removeEventListener(SUPPORT_AGAIN_EVENT, bump)
   }, [])
   useScrollToSection(scroller, section, !!settings, again)
-  // `remote`: un dispositivo con solo lo de uso diario; un propietario ve como la ventana (salvo datos y actualizaciones)
+  // `remote`: un dispositivo con solo lo de uso diario; un propietario ve como la ventana (salvo datos y actualizaciones).
+  // `manageAI`: permiso opcional concedido desde el host para administrar solo la sección «Tu IA» (proveedores, LM Studio, modelos locales).
   const owner = api.owner
+  const [manageAI, setManageAI] = useState(() => api.manageAI)
+  useEffect(() => {
+    if (!api.remote) return
+    return api.on('remote.permissions', (p) => setManageAI(api.owner || p.manageAI))
+  }, [])
   const remote = api.remote && !owner
+  const canManageAI = !api.remote || owner || manageAI
   const shown = ORDER.filter((id) => !(remote && (id === 'platforms' || id === 'devices' || id === 'data')))
   const active = useActiveSection(scroller, shown, !!settings)
   if (!settings) return null
-  const note = owner ? t('remote.subtitleOwner') : remote ? (api.server ? t('remote.subtitleServer') : api.host === 'windows' ? t('remote.subtitleWin') : t('remote.subtitle')) : null
+  const note = owner
+    ? t('remote.subtitleOwner')
+    : remote
+      ? canManageAI
+        ? t('remote.subtitleAI')
+        : (api.server ? t('remote.subtitleServer') : api.host === 'windows' ? t('remote.subtitleWin') : api.host === 'linux' ? t('remote.subtitleLinux') : t('remote.subtitle'))
+      : null
   const body: Record<SettingsSection, ReactNode> = {
     ai: (
-      <Section title={t('ai.title')} detail={remote ? (api.server ? t('ai.remote.detailServer') : api.host === 'windows' ? t('ai.remote.detailWin') : t('ai.remote.detail')) : t('ai.auto')} rule={false}>
-        {remote ? <AIChoices /> : <AIPicker plain />}
+      <Section title={t('ai.title')} detail={!canManageAI ? (api.server ? t('ai.remote.detailServer') : api.host === 'windows' ? t('ai.remote.detailWin') : api.host === 'linux' ? t('ai.remote.detailLinux') : t('ai.remote.detail')) : t('ai.auto')} rule={false}>
+        {canManageAI ? <AIPicker plain /> : <AIChoices />}
       </Section>
     ),
     platforms: <PlatformsSection />,

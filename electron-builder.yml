@@ -30,7 +30,11 @@ files:
   - "!**/node_modules/pdfjs-dist/{build,web,image_decoders,types}/**"
   - "!**/node_modules/pdfjs-dist/legacy/{web,image_decoders}/**"
   - "!**/node_modules/pdfjs-dist/legacy/build/{*.min.mjs,pdf.sandbox*}"
-  - "!**/node_modules/docx/dist/*.{iife.js,mjs}"
+  - "!**/node_modules/docx/dist/*.{iife.js,mjs,umd.cjs}"
+  - "!**/node_modules/docx/dist/{bibliography,charts,embedded-files,html,layout,macros,math,shapes,watermarks}.cjs"
+  - "!**/node_modules/zlibjs/**"
+  - "!**/node_modules/jszip/dist/**"
+  - "!**/node_modules/tesseract.js/dist/**"
   - "!**/node_modules/tesseract.js-core/*.wasm.js"
 afterPack: scripts/build/verify-ocr.cjs
 # avisos legales legibles fuera del asar (Aula.app/Contents/Resources, o resources/ en Windows y Linux): la licencia
@@ -109,7 +113,6 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
-  artifactName: Qingjian-${version}-win-${arch}.${ext}
 nsis:
   oneClick: true
   perMachine: false
@@ -140,5 +143,5 @@ publish:
   releaseType: draft
 # título y notas de la versión (inglés y español); al publicar otra versión, apuntar a sus notas
 releaseInfo:
-  releaseName: Qingjian 0.2.9
-  releaseNotesFile: docs/release-notes/0.2.9.md
+  releaseName: Qingjian 0.2.11
+  releaseNotesFile: docs/release-notes/0.2.11.md

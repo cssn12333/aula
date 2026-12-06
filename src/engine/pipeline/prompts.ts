@@ -376,7 +376,7 @@ export function readerSystem(_request: GenerationRequest): string {
 - Be quick: digest each material once, then finish. Several readers work at the same time on other materials.`
 }
 
-export function gatherSystem(request: GenerationRequest): string {
+export function gatherSystem(_request: GenerationRequest): string {
   return `You are Aula's materials gatherer. ${roleText('gatherer')}
 
 # Ground rules

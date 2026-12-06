@@ -25,12 +25,14 @@ import type {
 import { AulaError } from '../errors'
 import { readJSON, writeJSONAtomic } from '../fs'
 import { log } from '../log'
+import { getSettings } from '../settings'
 import { CancelledError, isCancellation } from '../agents/errors'
 import { BUILTIN_CATALOG, catalogCard, ggufFileName, hubDownloadURL, modelAlias } from './catalog'
 import { Downloader, DownloadError, progressFraction, type FetchLike, type FileDownload, type TransferProgress } from './downloader'
 import { AulaEngine, type RunningServer } from './engine'
 import { DEFAULT_FIT_POLICY, F16_FIT_POLICY, estimateFit, fitBudget, recommendedModels } from './fit'
 import { probeHardware } from './hardware'
+import { LoopbackHTTP } from './loopback'
 import { DEFAULT_ORIGINS, detectLocalServers, type ServerOrigins } from './servers'
 
 export interface LocalAIServiceOptions {
@@ -58,7 +60,7 @@ export class LocalAIService {
   private readonly legacyRoot?: string
   private readonly downloader: Downloader
   private readonly hardwareProbe: () => Promise<HardwareProfile>
-  private readonly serverOrigins: ServerOrigins
+  private readonly serverOrigins?: ServerOrigins
   private readonly hub: string
   idleShutdownMs: number
   private readonly downloads = new Map<string, { controller: AbortController; promise: Promise<InstalledLocalModel> }>()
@@ -76,7 +78,7 @@ export class LocalAIService {
     this.downloader = options.downloader ?? new Downloader({ fetch: options.fetch })
     this.hardwareProbe = options.hardware ?? (() => probeHardware(this.root))
     this.engine = options.engine ?? new AulaEngine({ folder: join(this.root, 'engine'), fetch: options.fetch, hardware: () => this.hardwareProbe() })
-    this.serverOrigins = options.serverOrigins ?? DEFAULT_ORIGINS
+    this.serverOrigins = options.serverOrigins
     this.idleShutdownMs = options.idleShutdownMs ?? 10 * 60_000
     this.hub = options.hub ?? 'https://huggingface.co'
   }
@@ -319,6 +321,9 @@ export class LocalAIService {
       promise.then(
         () => {
           if (this.startTask === task) this.startTask = undefined
+          // Incluso si quien pidió el arranque canceló mientras cargaba, el motor queda vigilado por inactividad
+          this.touch()
+          this.startIdleWatcher()
         },
         () => {
           if (this.startTask === task) this.startTask = undefined
@@ -326,15 +331,24 @@ export class LocalAIService {
       )
     }
     const pending = this.startTask!.promise
-    const server = signal
-      ? await Promise.race([
+    let server: RunningServer
+    if (signal) {
+      if (signal.aborted) throw new CancelledError()
+      let onAbort: (() => void) | undefined
+      try {
+        server = await Promise.race([
           pending,
           new Promise<never>((_, reject) => {
-            if (signal.aborted) reject(new CancelledError())
-            signal.addEventListener('abort', () => reject(new CancelledError()), { once: true })
+            onAbort = () => reject(new CancelledError())
+            signal.addEventListener('abort', onAbort, { once: true })
           })
         ])
-      : await pending
+      } finally {
+        if (onAbort) signal.removeEventListener('abort', onAbort)
+      }
+    } else {
+      server = await pending
+    }
     this.touch()
     this.startIdleWatcher()
     return server
@@ -387,7 +401,19 @@ export class LocalAIService {
   // MARK: Otros motores
 
   detectServers(): Promise<LocalServerReport[]> {
-    return detectLocalServers(this.serverOrigins)
+    if (this.serverOrigins) return detectLocalServers(this.serverOrigins)
+    const origins: ServerOrigins = { ...DEFAULT_ORIGINS }
+    try {
+      const providers = getSettings().ai.providers ?? []
+      for (const id of ['lmstudio', 'ollama'] as const) {
+        const raw = providers.find((p) => p && p.id === id)?.baseURL
+        const loopback = raw ? LoopbackHTTP.create(raw) : undefined
+        if (loopback) origins[id] = loopback.origin
+      }
+    } catch {
+      /* sin carpeta de ajustes en pruebas aisladas */
+    }
+    return detectLocalServers(origins)
   }
 
   /** El recomendado para este ordenador (el primero de la lista), con su encaje. */

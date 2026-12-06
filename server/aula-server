@@ -70,9 +70,9 @@ admin() {
   token=$(sed -n 's/.*"token":"\([A-Za-z0-9_-]*\)".*/\1/p' "$ADMIN")
   [ -n "$port" ] && [ -n "$token" ] || die "$(t "$ADMIN está incompleto." "$ADMIN is incomplete.")"
   if [ "$1" = GET ]; then
-    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS -K - "http://127.0.0.1:$port$2"
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS --connect-timeout 3 --max-time 8 -K - "http://127.0.0.1:$port$2"
   else
-    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS -K - -X POST -H 'content-type: application/json' --data "$3" "http://127.0.0.1:$port$2"
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS --connect-timeout 3 --max-time 8 -K - -X POST -H 'content-type: application/json' --data "$3" "http://127.0.0.1:$port$2"
   fi
 }
 
@@ -209,11 +209,26 @@ zone_note() {
   t "Aula · zona horaria: $z" "Aula · time zone: $z"
 }
 
+shm_small() {
+  # Solo forzamos --disable-dev-shm-usage si /dev/shm no existe o tiene menos de 256 MiB libres (respeta shm_size: 1gb)
+  [ -d /dev/shm ] || return 0
+  local avail_kb
+  avail_kb=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+  [ -n "$avail_kb" ] && [ "$avail_kb" -ge 262144 ] && return 1
+  return 0
+}
+
 run() {
   [ -x "$AULA_BIN" ] || die "$(t "No encuentro Aula en $AULA_BIN (ponlo en AULA_BIN)." "Aula not found at $AULA_BIN (set AULA_BIN).")"
-  mkdir -p "$AULA_HOME"
+  mkdir -p "$AULA_HOME" 2>/dev/null || die "$(t "No se pudo crear $AULA_HOME (comprueba permisos para el usuario $(id -u))." "Could not create $AULA_HOME (check ownership/permissions for UID $(id -u)).")"
+  [ -w "$AULA_HOME" ] || die "$(t "No tengo permiso de escritura en $AULA_HOME (el servidor corre como UID $(id -u))." "No write permission on $AULA_HOME (server runs as UID $(id -u)).")"
   export AULA_HOME
-  local exe args=(--server --disable-dev-shm-usage --password-store=basic)
+  # En contenedor, un crash o cambio de hostname al recrear/restaurar deja SingletonLock obsoleto y bloquea Chromium
+  if in_container; then
+    rm -f "$AULA_HOME/SingletonLock" "$AULA_HOME/SingletonSocket" "$AULA_HOME/SingletonCookie"
+  fi
+  local exe args=(--server --password-store=basic)
+  if shm_small; then args+=(--disable-dev-shm-usage); fi
   exe=$(readlink -f "$AULA_BIN" 2>/dev/null || printf '%s' "$AULA_BIN")
   if no_sandbox_forced; then
     args+=(--no-sandbox)
@@ -224,13 +239,46 @@ run() {
   fi
   zone_note
   # las ventanas escondidas (leer PDF, el navegador de las plataformas) necesitan una pantalla: una virtual, sin red
+  local xvfb_pid="" xvfb_err=""
   if [ -z "${DISPLAY:-}" ]; then
     local n=99
     while [ -e "/tmp/.X11-unix/X$n" ] || [ -e "/tmp/.X$n-lock" ]; do n=$((n + 1)); done
-    Xvfb ":$n" -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &
-    for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X$n" ] && break; sleep 0.1; done
-    [ -e "/tmp/.X11-unix/X$n" ] || die "$(t 'No arrancó la pantalla virtual (Xvfb).' 'The virtual display (Xvfb) did not start.')"
+    xvfb_err=$(mktemp /tmp/aula-xvfb.XXXXXX 2>/dev/null || printf '/tmp/aula-xvfb.err')
+    Xvfb ":$n" -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>"$xvfb_err" &
+    xvfb_pid=$!
+    for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X$n" ] && break; kill -0 "$xvfb_pid" 2>/dev/null || break; sleep 0.1; done
+    if [ ! -e "/tmp/.X11-unix/X$n" ]; then
+      local detail
+      detail=$(head -n 5 "$xvfb_err" 2>/dev/null || true)
+      rm -f "$xvfb_err"
+      die "$(t "No arrancó la pantalla virtual (Xvfb). ${detail}" "The virtual display (Xvfb) did not start. ${detail}")"
+    fi
+    rm -f "$xvfb_err"
     export DISPLAY=":$n"
+  fi
+  if [ -n "$xvfb_pid" ]; then
+    # Sin bare exec: al terminar Aula (también fuera de Docker/systemd) paramos Xvfb limpiamente
+    local aula_pid="" rc=0 signaled=0
+    forward_signal() {
+      signaled=1
+      if [ -n "$aula_pid" ]; then kill -"$1" "$aula_pid" 2>/dev/null || true; fi
+    }
+    trap 'forward_signal TERM' TERM
+    trap 'forward_signal INT' INT
+    trap 'forward_signal HUP' HUP
+    "$AULA_BIN" "${args[@]}" &
+    aula_pid=$!
+    # En bash, una señal atrapada interrumpe `wait` con >128 sin consumir el estado del hijo: volvemos a esperar su código real
+    while true; do
+      signaled=0
+      rc=0
+      wait "$aula_pid" || rc=$?
+      [ "$signaled" -eq 1 ] && [ "$rc" -gt 128 ] && continue
+      break
+    done
+    kill -TERM "$xvfb_pid" 2>/dev/null || true
+    wait "$xvfb_pid" 2>/dev/null || true
+    exit "$rc"
   fi
   exec "$AULA_BIN" "${args[@]}"
 }
@@ -256,7 +304,16 @@ main() {
     health)
       [ -r "$ADMIN" ] || exit 1
       port=$(sed -n 's/.*"port":\([0-9][0-9]*\).*/\1/p' "$ADMIN")
-      curl -fsS -o /dev/null "http://127.0.0.1:$port/health" ;;
+      [ -n "$port" ] || exit 1
+      curl -fsS --connect-timeout 3 --max-time 8 -o /dev/null "http://127.0.0.1:$port/health" || exit 1
+      if [ -n "${DISPLAY:-}" ]; then
+        local dnum=${DISPLAY#:}
+        dnum=${dnum%%.*}
+        [ -S "/tmp/.X11-unix/X$dnum" ] || exit 1
+      fi
+      # Comprobar también que el componente de Tailscale no esté en fallo permanente (error/unavailable)
+      out=$(admin GET /admin/status 2>/dev/null) || exit 1
+      case "$out" in *'"state":"error"'*|*'"state":"unavailable"'*) exit 1 ;; esac ;;
     -h|--help|help) usage ;;
     *) die "$(t "orden desconocida: $1 (run, status, link, health, help)" "unknown command: $1 (run, status, link, health, help)")" ;;
   esac

@@ -7,6 +7,7 @@
     <!-- solo la red: ni cámara, ni micrófono, ni ubicación, ni contactos (una foto de los apuntes la hace la app de cámara
          que el estudiante elija, y la deja en PhotoProvider) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- para ofrecer la cámara al añadir materiales hay que poder ver si hay una app de cámara (Android 11 o posterior) -->
     <queries>

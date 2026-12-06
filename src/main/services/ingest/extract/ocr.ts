@@ -132,17 +132,30 @@ export class TesseractEngine implements OcrEngine {
 
   private async recognizeNow(image: Uint8Array, languages: string[], signal?: AbortSignal): Promise<OcrRawResult> {
     if (signal?.aborted) throw new CancelledError()
+    // Desarmar el temporizador de inactividad mientras el OCR está trabajando (evita matar páginas > 60 s)
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null }
     const langs = (languages.length ? languages : ['eng']).join('+')
-    const worker = await this.workerFor(langs)
-    this.touch()
     let onAbort: (() => void) | null = null
+    let loadTimer: ReturnType<typeof setTimeout> | null = null
     const aborted = new Promise<never>((_, reject) => {
       if (!signal) return
       onAbort = () => { void this.dispose(); reject(new CancelledError()) }
       signal.addEventListener('abort', onAbort, { once: true })
     })
     try {
-      const { data } = await Promise.race([worker.recognize(Buffer.from(image), {}, { text: true, blocks: true }), aborted])
+      const workerPromise = this.workerFor(langs)
+      workerPromise.catch(() => undefined)
+      const loadTimeout = new Promise<never>((_, reject) => {
+        loadTimer = setTimeout(() => { void this.dispose(); reject(new Error('OCR worker initialization timed out')) }, 120_000)
+        loadTimer.unref?.()
+      })
+      const worker = await Promise.race([workerPromise, aborted, loadTimeout])
+      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null }
+      if (signal?.aborted) throw new CancelledError()
+      const recognizePromise = worker.recognize(Buffer.from(image), {}, { text: true, blocks: true })
+      // Evita unhandledRejection si `aborted` gana la carrera y dispose() mata el worker
+      recognizePromise.catch(() => undefined)
+      const { data } = await Promise.race([recognizePromise, aborted])
       const info = imageInfo(image)
       const lines: OcrLine[] = []
       let maxX = 0, maxY = 0
@@ -160,6 +173,7 @@ export class TesseractEngine implements OcrEngine {
       }
       return { width: info?.width || maxX, height: info?.height || maxY, lines }
     } finally {
+      if (loadTimer) clearTimeout(loadTimer)
       if (signal && onAbort) signal.removeEventListener('abort', onAbort)
       this.touch()
     }

@@ -68,7 +68,10 @@
     "generic": "Something went wrong",
     "retry": "Try again in a moment.",
     "screen": "This screen couldn’t be shown. Your courses and progress are safe.",
-    "details": "Technical details"
+    "details": "Technical details",
+    "reloadApp": "Reload Aula",
+    "goHome": "Go to Today",
+    "reconnecting": "Reconnecting to Aula…"
   },
   "approval": {
     "action": {
@@ -87,11 +90,15 @@
   "aiConsent": {
     "title": "Before using the AI",
     "lead": "To answer you, grade your answers and build your courses, Aula on your Mac sends data to a third-party AI:",
+    "leadWin": "To answer you, grade your answers and build your courses, Aula on your Windows PC sends data to a third-party AI:",
+    "leadLinux": "To answer you, grade your answers and build your courses, Aula on your Linux computer sends data to a third-party AI:",
     "leadServer": "To answer you, grade your answers and build your courses, your Aula server sends data to a third-party AI:",
     "usesAnswers": "what you type and add here, and what’s needed from your courses, your progress and what Aula remembers about you",
     "usesRecordings": "the recordings you add, to transcribe them",
     "policy": "Each service handles that data under its own privacy policy. Luum Labs receives nothing.",
     "change": "You can pick another AI in Settings → Your AI or, on the Mac, a model that runs on the Mac itself.",
+    "changeWin": "You can pick another AI in Settings → Your AI or, on your Windows PC, a model that runs on the PC itself.",
+    "changeLinux": "You can pick another AI in Settings → Your AI or, on your Linux computer, a model that runs on that computer itself.",
     "changeServer": "You can pick another AI in Settings → Your AI or a model that runs on the server itself.",
     "privacy": "Privacy policy",
     "accept": "Continue",

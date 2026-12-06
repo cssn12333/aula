@@ -1,6 +1,7 @@
 // Vista de respaldo sin WebGL: la misma molécula proyectada en SVG (bolas ordenadas por profundidad, varillas y pares
 // solitarios), que gira despacio y se puede arrastrar. Así la herramienta sirve también en equipos sin aceleración 3D.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAmbient } from '@renderer/design/ambient'
 import { covalentA, vdwA, type Molecule, type Vec } from './lib/vsepr'
 
 const COLOR: Record<string, [string, string]> = { H: ['#f3efe7', '#e9e4da'], C: ['#4a4743', '#8d8781'], N: ['#3f6797', '#93b5e0'], O: ['#c8664a', '#ee9476'], F: ['#7db693', '#8cc7a3'], Cl: ['#3f7a5a', '#7db693'], Br: ['#a54a31', '#d48a6c'], I: ['#7c2937', '#da818a'], S: ['#e3a54e', '#e8ae5c'], P: ['#cf8a4e', '#e3a54e'], B: ['#cfb184', '#d4b88e'], Be: ['#a9b65a', '#b7c46e'], Xe: ['#2e4d7b', '#88a0c4'] }
@@ -18,8 +19,9 @@ function rotate(p: Vec, ay: number, ax: number): Vec {
 export default function Flat({ molecule, mode, showLone, rotate: spin, dark, reducedMotion }: { molecule: Molecule; mode: 'ball' | 'fill'; showLone: boolean; rotate: boolean; dark: boolean; reducedMotion: boolean }) {
   const [angles, setAngles] = useState({ y: 0.5, x: -0.35 })
   const drag = useRef<{ x: number; y: number } | null>(null)
+  const ambient = useAmbient('activity')
   useEffect(() => {
-    if (!spin || reducedMotion) return
+    if (!spin || reducedMotion || !ambient) return
     let raf = 0
     let last = performance.now()
     const tick = (now: number) => {
@@ -30,7 +32,7 @@ export default function Flat({ molecule, mode, showLone, rotate: spin, dark, red
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [spin, reducedMotion])
+  }, [spin, reducedMotion, ambient])
   const center = useMemo(() => {
     const c: Vec = [0, 0, 0]
     molecule.atoms.forEach((a) => {

@@ -49,7 +49,7 @@ final class DemoServer {
     private final int days;
 
     private ServerSocket server;
-    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final ExecutorService pool = Executors.newFixedThreadPool(12);
     /** Los eventos (el chat) y el latido salen de un solo hilo: nunca dos escrituras a la vez en una conexión. */
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final List<OutputStream> streams = new CopyOnWriteArrayList<>();
@@ -130,7 +130,9 @@ final class DemoServer {
     /** Empieza a escuchar en 127.0.0.1 (un puerto libre) y devuelve el puerto. */
     int start() throws IOException {
         server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
-        pool.execute(this::acceptLoop);
+        Thread accept = new Thread(this::acceptLoop, "aula-demo-accept");
+        accept.setDaemon(true);
+        accept.start();
         // una línea vacía cada poco mantiene abiertas las conexiones de eventos
         timer.scheduleWithFixedDelay(() -> broadcast(""), 20, 20, TimeUnit.SECONDS);
         return server.getLocalPort();
@@ -323,12 +325,14 @@ final class DemoServer {
     private void broadcast(String line) {
         byte[] bytes = (line + "\n").getBytes(StandardCharsets.UTF_8);
         for (OutputStream s : streams) {
-            try {
-                s.write(bytes);
-                s.flush();
-            } catch (IOException e) {
-                streams.remove(s);
-                closeQuietly(s);
+            synchronized (s) {
+                try {
+                    s.write(bytes);
+                    s.flush();
+                } catch (IOException e) {
+                    streams.remove(s);
+                    closeQuietly(s);
+                }
             }
         }
     }

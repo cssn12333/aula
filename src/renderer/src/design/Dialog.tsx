@@ -2,7 +2,7 @@
 // tableta respetan la zona de la hora y de la barra de inicio, y lo que tapa el teclado de la pantalla (`--kb`, keyboard.ts),
 // y se cierran arrastrándolos con el dedo (swipeClose.ts): el diálogo hacia abajo; el panel, hacia su lado o, en el teléfono,
 // donde el de la derecha es una hoja que sube desde abajo, hacia abajo.
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { X } from 'lucide-react'
@@ -90,6 +90,9 @@ const SAFE_LAYER = { bottom: 'var(--kb, 0px)', paddingTop: 'max(1.5rem, var(--sa
 export function Dialog({ open, onClose, title, description, children, footer, size = 'md', hideClose, className }: DialogProps) {
   useEscape(open, onClose)
   const ref = useFocusTrap(open)
+  const baseId = useId()
+  const titleId = `${baseId}-title`
+  const descId = `${baseId}-desc`
   const { offset, swiped } = useSwipeClose(ref, { open, axis: 'y', sign: 1, onClose })
   const grabber = useTouchOnly() && isPhone()
   return createPortal(
@@ -102,6 +105,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             ref={ref}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={title ? titleId : undefined}
+            aria-describedby={description ? descId : undefined}
             tabIndex={-1}
             style={{ maxHeight: 'min(88vh, calc(100dvh - var(--kb, 0px) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 3rem))', y: offset }}
             className={cx('relative w-full bg-raised border-[0.5px] border-line shadow-[var(--e4)] rounded-[24px] p-7 overflow-auto overscroll-contain outline-none phone:p-5', widths[size], className)}
@@ -118,8 +123,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
                 <X size={16} />
               </IconButton>
             )}
-            {title && <h2 className="t-title2 pr-10">{title}</h2>}
-            {description && <p className="text-text2 mt-1.5">{description}</p>}
+            {title && <h2 id={titleId} className="t-title2 pr-10">{title}</h2>}
+            {description && <p id={descId} className="text-text2 mt-1.5">{description}</p>}
             {children && <div className={cx(title || description ? 'mt-5' : '')}>{children}</div>}
             {/* el pie se parte si no cabe; en un teléfono cada botón crece hasta llenar su fila */}
             {footer && <div className="mt-6 flex flex-wrap items-center justify-end gap-2 phone:[&>button]:grow">{footer}</div>}
@@ -134,6 +139,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
 export function Drawer({ open, onClose, children, side = 'right', width = 440, title, className }: { open: boolean; onClose: () => void; children: ReactNode; side?: 'right' | 'left'; width?: number; title?: ReactNode; className?: string }) {
   useEscape(open, onClose)
   const ref = useFocusTrap(open)
+  const titleId = useId()
   // en el teléfono, el panel de la derecha ocupa la pantalla: es una hoja que sube desde abajo y se baja para cerrarla
   const sheet = side === 'right' && isPhone()
   const off = side === 'right' ? width + 40 : -(width + 40)
@@ -149,6 +155,7 @@ export function Drawer({ open, onClose, children, side = 'right', width = 440, t
             ref={ref}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={title ? titleId : undefined}
             tabIndex={-1}
             className={cx('absolute bg-raised border-[0.5px] border-line shadow-[var(--e4)] rounded-[24px] flex flex-col overflow-hidden outline-none', side === 'right' ? 'right-3' : 'left-3', className)}
             style={{
@@ -167,7 +174,7 @@ export function Drawer({ open, onClose, children, side = 'right', width = 440, t
             {grabber && <Grabber />}
             {title && (
               <div className="flex items-center justify-between px-5 pt-5 pb-2">
-                <h2 className="t-title2">{title}</h2>
+                <h2 id={titleId} className="t-title2">{title}</h2>
                 <IconButton label={i18n.t('common:actions.close')} data-close size="sm" onClick={onClose}>
                   <X size={16} />
                 </IconButton>

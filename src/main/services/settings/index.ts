@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs'
 import { defaultSettings, type AppSettings, type SettingsPatch } from '@shared/settings'
 import { paths } from '../paths'
-import { readWithBackup, writeJSONAtomic } from '../fs'
+import { backupPath, readWithBackup, writeJSONAtomic } from '../fs'
 import { log } from '../log'
 
 type Listener = (s: AppSettings, prev: AppSettings) => void
@@ -33,7 +33,8 @@ export function loadSettings(): AppSettings {
   if (current) return current
   const file = paths.settings()
   // Los ajustes de la app Swift (version ausente) no se reutilizan salvo lo que tenga equivalente claro.
-  const read = existsSync(file) ? readWithBackup(file, (text) => {
+  const hasAny = existsSync(file) || existsSync(backupPath(file))
+  const read = hasAny ? readWithBackup(file, (text) => {
     const raw = JSON.parse(text) as unknown
     if (!isObject(raw)) throw new Error('settings.json no es un objeto')
     return raw

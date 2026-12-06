@@ -100,7 +100,7 @@ export function MediaView({ entry, pages, initialTime }: { entry: DocumentEntry;
   useEffect(() => {
     if (active < 0 || !spans || Date.now() - touched.current < 4000) return
     const row = list.current?.querySelector<HTMLElement>(`[data-page="${spans[active].number}"]`)
-    row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    row?.scrollIntoView({ block: 'center', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
   }, [active, spans])
 
   const activeNumber = active >= 0 && spans ? spans[active].number : -1

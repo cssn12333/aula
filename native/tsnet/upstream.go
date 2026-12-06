@@ -95,6 +95,11 @@ func newVerifyingTransport(target *url.URL, proxyKey string, logf func(string, .
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
 	tr.ForceAttemptHTTP2 = false
+	// Menor que el keepAliveTimeout de Node (65 s) para no reutilizar sockets recién cerrados (evita 502 en POST /rpc).
+	tr.IdleConnTimeout = 45 * time.Second
+	tr.MaxIdleConns = 64
+	tr.MaxIdleConnsPerHost = 20
+	tr.MaxConnsPerHost = 64
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, err := d.DialContext(ctx, network, addr)
 		if err != nil {
@@ -152,8 +157,15 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 	}
 	if r.size+int64(len(p)) > r.max {
 		r.f.Close()
-		os.Rename(r.path, r.path+".1")
-		if err := r.open(); err != nil {
+		if err := os.Rename(r.path, r.path+".1"); err != nil {
+			// En Windows, si .1 está abierto por otra app, truncamos el archivo actual para no reintentar en cada escritura.
+			f, oerr := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+			if oerr != nil {
+				r.f = nil
+				return len(p), nil
+			}
+			r.f, r.size = f, 0
+		} else if err := r.open(); err != nil {
 			r.f = nil
 			return len(p), nil
 		}

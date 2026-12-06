@@ -29,7 +29,10 @@ export function getLibrary(): Library {
   const root = paths.root()
   if (!shared || shared.root !== root) {
     shared = new Library(root)
-    shared.onPackWrite = (id) => notifyCourseChanged(id)
+    shared.onPackWrite = (id, kind) => {
+      if (kind === 'progress') notifyProgressChanged(id)
+      else notifyCourseChanged(id)
+    }
   }
   return shared
 }
@@ -38,14 +41,22 @@ export function getLibrary(): Library {
 
 type Listener = (packId: ItemID) => void
 const listeners = new Set<Listener>()
+const progressListeners = new Set<Listener>()
 const pending = new Map<ItemID, ReturnType<typeof setTimeout>>()
+const pendingProgress = new Map<ItemID, ReturnType<typeof setTimeout>>()
 /** Las escrituras llegan a ráfagas (habilidad + pack.json): un aviso por curso cada tanto. */
 const COALESCE_MS = 120
 
-/** Escucha los cambios de cualquier curso. Devuelve la función para dejar de escuchar. */
+/** Escucha los cambios de cualquier curso (pack.json / skills). Devuelve la función para dejar de escuchar. */
 export function onCourseChanged(fn: Listener): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
+}
+
+/** Escucha los cambios de progreso (`progress.json`), sin disparar recargas completas de cursos. */
+export function onProgressChanged(fn: Listener): () => void {
+  progressListeners.add(fn)
+  return () => progressListeners.delete(fn)
 }
 
 /** Avisa (agrupando las ráfagas) de que `packId` cambió. */
@@ -59,6 +70,17 @@ export function notifyCourseChanged(packId: ItemID): void {
   }, COALESCE_MS))
 }
 
+/** Avisa (agrupando las ráfagas) de que cambió el progreso de `packId`. */
+export function notifyProgressChanged(packId: ItemID): void {
+  if (pendingProgress.has(packId)) return
+  pendingProgress.set(packId, setTimeout(() => {
+    pendingProgress.delete(packId)
+    for (const fn of [...progressListeners]) {
+      try { fn(packId) } catch (err) { log.warn('Aviso de cambio de progreso', err) }
+    }
+  }, COALESCE_MS))
+}
+
 let watcher: PacksWatcher | null = null
 let tidied = false
 
@@ -66,7 +88,7 @@ let tidied = false
  *  vez por ejecución: papelera vieja, adjuntos huérfanos, depuración de ejecuciones antiguas). */
 export function startCourseWatcher(): void {
   if (watcher) return
-  watcher = watchPacks(getLibrary().packsDirectory, (id) => notifyCourseChanged(id))
+  watcher = watchPacks(getLibrary().packsDirectory, (id) => notifyCourseChanged(id), 300, (id) => notifyProgressChanged(id))
   if (!tidied) {
     tidied = true
     const root = getLibrary().root

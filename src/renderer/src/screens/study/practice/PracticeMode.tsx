@@ -111,7 +111,6 @@ function PracticeSession({ data, queue0, request, label, onExit, masteryBefore, 
   onAgain: (queue?: Exercise[]) => void
   options: SessionOptions
 }) {
-  const { t } = useTranslation('study')
   const packId = data.pack.id
   const [queue, setQueue] = useState(queue0)
   const [index, setIndex] = useState(0)

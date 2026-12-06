@@ -1,7 +1,7 @@
 // Campos de texto, interruptores, deslizadores y selector. El foco de un campo se ve: un anillo de 2 px con `--focus`
 // (antes, un velo ladrillo que se quedaba en 1,3–1,7:1 sobre el papel). Con el dedo, `autoFocus` no enfoca: sacaría el
 // teclado de la pantalla sin que nadie lo pidiera (se escribe al tocar el campo).
-import { forwardRef, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { forwardRef, useEffect, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, ChevronDown, X } from 'lucide-react'
@@ -125,38 +125,115 @@ export interface SelectOption<T extends string> {
   icon?: ReactNode
 }
 
-export function Select<T extends string>({ value, options, onChange, placeholder, className, label }: { value: T | null; options: SelectOption<T>[]; onChange: (v: T) => void; placeholder?: string; className?: string; label?: ReactNode }) {
+export function Select<T extends string>({
+  value,
+  options,
+  onChange,
+  placeholder,
+  className,
+  label,
+  'aria-label': ariaLabel
+}: {
+  value: T | null
+  options: SelectOption<T>[]
+  onChange: (v: T) => void
+  placeholder?: string
+  className?: string
+  label?: ReactNode
+  'aria-label'?: string
+}) {
   const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
   const btn = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const [rect, setRect] = useState<DOMRect | null>(null)
-  const current = options.find((o) => o.value === value)
+  const baseId = useId()
+  const labelId = `${baseId}-label`
+  const listId = `${baseId}-list`
+  const currentIdx = options.findIndex((o) => o.value === value)
+  const current = currentIdx >= 0 ? options[currentIdx] : undefined
   // debajo si cabe; cerca del borde inferior, encima (nunca fuera de la ventana)
   const listHeight = Math.min(320, options.reduce((h, o) => h + (o.hint ? 52 : 38), 12))
   const place = rect ? placePopover(rect, { width: window.innerWidth, height: window.innerHeight }, { width: Math.max(rect.width, 220), height: listHeight }, { maxHeight: 320 }) : null
+
+  const closeAndReturnFocus = () => {
+    setOpen(false)
+    btn.current?.focus()
+  }
+
   useEffect(() => {
     if (!open) return
     setRect(btn.current?.getBoundingClientRect() ?? null)
+    setActive(currentIdx >= 0 ? currentIdx : 0)
+    const t = setTimeout(() => listRef.current?.focus({ preventScroll: true }), 0)
     const close = (e: MouseEvent) => {
       if (!(e.target as HTMLElement).closest('[data-aula-select]')) setOpen(false)
     }
     // Esc cierra la lista y nada más (no el diálogo ni la lección de detrás)
-    const esc = (e: KeyboardEvent) => {
+    const esc = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      setOpen(false)
+      closeAndReturnFocus()
     }
     window.addEventListener('mousedown', close)
     window.addEventListener('keydown', esc, true)
     return () => {
+      clearTimeout(t)
       window.removeEventListener('mousedown', close)
       window.removeEventListener('keydown', esc, true)
     }
-  }, [open])
+  }, [open, currentIdx])
+
+  const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+      if (!open) {
+        e.preventDefault()
+        setOpen(true)
+      }
+    }
+  }
+
+  const onListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!options.length) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActive((i) => (i + 1) % options.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActive((i) => (i - 1 + options.length) % options.length)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      setActive(0)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      setActive(options.length - 1)
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      const chosen = options[active]
+      if (chosen) onChange(chosen.value)
+      closeAndReturnFocus()
+    } else if (e.key === 'Tab') {
+      setOpen(false)
+    }
+  }
+
   return (
     <div className={cx('block', className)}>
-      {label && <span className="block t-ui font-medium text-text2 mb-1.5">{label}</span>}
-      <button ref={btn} data-aula-select className={cx(field, 'h-9 flex items-center gap-2 text-left')} onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open}>
+      {label && <span id={labelId} className="block t-ui font-medium text-text2 mb-1.5">{label}</span>}
+      <button
+        ref={btn}
+        type="button"
+        data-aula-select
+        className={cx(field, 'h-9 flex items-center gap-2 text-left')}
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={onTriggerKeyDown}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-labelledby={label ? labelId : undefined}
+        aria-label={!label ? ariaLabel : undefined}
+      >
         {current?.icon}
         <span className={cx('flex-1 truncate', !current && 'text-text3')}>{current?.label ?? placeholder}</span>
         <ChevronDown size={16} className={cx('text-text3 transition-transform', open && 'rotate-180')} />
@@ -165,24 +242,35 @@ export function Select<T extends string>({ value, options, onChange, placeholder
         <AnimatePresence>
           {open && rect && (
             <motion.div
+              ref={listRef}
+              id={listId}
               data-aula-select
               role="listbox"
-              className="fixed z-[95] material-menu rounded-[14px] p-1.5 overflow-auto overscroll-contain"
+              tabIndex={-1}
+              aria-labelledby={label ? labelId : undefined}
+              aria-label={!label ? ariaLabel : undefined}
+              aria-activedescendant={options[active] ? `${baseId}-opt-${active}` : undefined}
+              onKeyDown={onListKeyDown}
+              className="fixed z-[95] material-menu rounded-[14px] p-1.5 overflow-auto overscroll-contain outline-none"
               style={{ left: place!.left, top: place!.top, bottom: place!.bottom, maxHeight: place!.maxHeight, width: Math.max(rect.width, 220) }}
               initial={{ opacity: 0, y: place!.above ? 6 : -6, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: place!.above ? 4 : -4, scale: 0.98 }}
               transition={{ duration: 0.16 }}
             >
-              {options.map((o) => (
+              {options.map((o, idx) => (
                 <button
                   key={o.value}
+                  id={`${baseId}-opt-${idx}`}
+                  type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={o.value === value}
-                  className="w-full flex items-center gap-2.5 rounded-[11px] px-3 py-2 text-left hover:bg-fill1"
+                  className={cx('w-full flex items-center gap-2.5 rounded-[11px] px-3 py-2 text-left hover:bg-fill1', idx === active && 'bg-fill1')}
+                  onMouseEnter={() => setActive(idx)}
                   onClick={() => {
                     onChange(o.value)
-                    setOpen(false)
+                    closeAndReturnFocus()
                   }}
                 >
                   {o.icon}

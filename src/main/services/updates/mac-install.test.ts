@@ -306,7 +306,7 @@ describe.skipIf(process.platform !== 'darwin')('stageMacUpdate (macOS: ditto, pl
   })
   it('A1-P2-19 · sin espacio al descomprimir: «disk», no «llegó dañada»', async () => {
     const zip = zipOf('2.0.1')
-    const run = async (cmd: string, args: string[]) => {
+    const run = async (cmd: string, _args: string[]) => {
       if (cmd.endsWith('ditto')) throw new Error('ditto -x: Couldn\'t write: No space left on device')
       return ''
     }

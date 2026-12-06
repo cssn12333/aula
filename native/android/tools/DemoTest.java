@@ -2,6 +2,8 @@
 // ejecuta antes de empaquetar y un fallo para la compilación.
 package com.luumlabs.aula;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 
@@ -45,6 +47,15 @@ public final class DemoTest {
         check(req("POST /rpc HTTP/1.1\r\ncontent-length: 20\r\n\r\n{\"a\":1}") == null, "falta cuerpo: aún no");
         check(req("GET / HTTP/1.1\r\nHost: x\r\n") == null, "faltan cabeceras: aún no");
         check(req("POST /rpc HTTP/1.1\r\nContent-Length: nada\r\n\r\n") == null, "una longitud rota no es una petición");
+        // lectura por flujo con crecimiento de búfer (sin copiar en O(N^2))
+        try {
+            String bigBody = "a".repeat(40_000);
+            String raw = "POST /rpc HTTP/1.1\r\nContent-Length: " + bigBody.length() + "\r\n\r\n" + bigBody;
+            DemoRequest streamed = DemoRequest.read(new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8)));
+            check(streamed != null && streamed.text().equals(bigBody), "DemoRequest.read lee cuerpos mayores que el búfer inicial");
+        } catch (IOException e) {
+            check(false, "DemoRequest.read falló: " + e.getMessage());
+        }
         if (failures > 0) {
             System.err.println(failures + " comprobaciones de la demostración fallaron");
             System.exit(1);

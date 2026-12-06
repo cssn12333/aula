@@ -206,6 +206,33 @@ export class StudyCalendarService implements CalendarBackend {
     return snap
   }
 
+  /** Versión inmediata sin bloquear en red (Inicio): usa lo ya cacheado de plataformas y refresca en segundo plano si caducó. */
+  eventsCached(from: Date, to: Date): CalendarSnapshot {
+    const file = this.store.read()
+    const problem = this.store.problem
+    const now = this.now()
+    const cached = platformCaches.get(this.cacheKey)
+    const inRange = (list: CampusEvent[]) => list.filter((e) => e.start.getTime() >= from.getTime() && e.start.getTime() <= to.getTime())
+    const platformEvents = cached ? inRange(cached.events) : []
+    const fresh = cached && cached.from <= from.getTime() && cached.to >= to.getTime() && now.getTime() - cached.fetched.getTime() < StudyCalendarService.platformCacheLifetimeMs
+    if (!fresh && this.platforms?.isConfigured()) {
+      const prevCount = cached?.events.length ?? -1
+      const prevFetched = cached?.fetched.getTime() ?? 0
+      void this.platformEvents(from, to, false)
+        .then((res) => {
+          if (res.fetched && res.fetched.getTime() !== prevFetched && (res.events.length > 0 || prevCount > 0)) this.changed('feeds')
+        })
+        .catch(() => undefined)
+    }
+    const feeds = mergeFeedEvents(platformEvents, this.subscribedEvents(from, to))
+    const events = mergeCalendar({ file, platform: feeds, courses: this.courseExams(), from, to, timeZone: this.tz })
+    const snap: CalendarSnapshot = { events }
+    if (cached?.error) snap.platformError = cached.error
+    if (problem) snap.fileProblem = problem
+    if (cached?.fetched) snap.fetchedAt = cached.fetched
+    return snap
+  }
+
   /** Exámenes y quizzes de los próximos `days` días (de plataformas, cursos y propios), del más cercano al más lejano. */
   async upcomingExams(days = 60, now: Date = this.now(), refresh = false): Promise<CalendarEvent[]> {
     const r = upcomingRange(days, now, this.tz)

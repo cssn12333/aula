@@ -184,7 +184,8 @@ export class AssistantStore {
   savePartial(threadID: string, after: string, message: AssistantMessage): void {
     try {
       mkdirSync(this.threadsDirectory, { recursive: true })
-      writeFileAtomic(this.partialPath(threadID), json({ threadID, after, message: encodeMessage(message) }, false))
+      // Borrador efímero durante el streaming: sin fsyncSync cada 1,2 s
+      writeFileAtomic(this.partialPath(threadID), json({ threadID, after, message: encodeMessage(message) }, false), { durable: false })
     } catch (err) {
       log.debug('Chat: no se pudo guardar la respuesta en curso', err)
     }

@@ -14,6 +14,7 @@ export function AIConsentDialog() {
   const demo = useAIConsent((s) => s.demo)
   const answer = useAIConsent((s) => s.answer)
   const server = api.server
+  const hostSuffix = server ? 'Server' : api.host === 'windows' ? 'Win' : api.host === 'linux' ? 'Linux' : ''
   // en el dispositivo, el puente lo abre en su navegador
   const openPrivacy = (): void => void api.invoke('app.openExternal', { url: publicDocURL('privacy', i18n.language) }).catch(() => undefined)
   return (
@@ -39,11 +40,11 @@ export function AIConsentDialog() {
           <p className="t-callout text-text2">{t('aiConsent.demo')}</p>
         ) : (
           <>
-            <p className="t-callout text-text2">{t(server ? 'aiConsent.leadServer' : 'aiConsent.lead')}</p>
+            <p className="t-callout text-text2">{t(`aiConsent.lead${hostSuffix}`)}</p>
             <ul className="flex flex-col gap-2" data-ai-consent="recipients">
               {(asking?.recipients ?? []).map((r) => <RecipientRow key={r.id} r={r} />)}
             </ul>
-            <p className="t-footnote text-text2">{t('aiConsent.policy')} {t(server ? 'aiConsent.changeServer' : 'aiConsent.change')}</p>
+            <p className="t-footnote text-text2">{t('aiConsent.policy')} {t(`aiConsent.change${hostSuffix}`)}</p>
           </>
         )}
         {/* también en la demostración: el revisor ve el mismo enlace que el estudiante */}

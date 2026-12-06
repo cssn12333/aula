@@ -222,7 +222,7 @@ describe('Guardar en un curso (importSourceIntoPack)', () => {
     expect(b.meta.note).toBe('de la pizarra')
     expect(a.meta.filename).toBeUndefined()
     const transport: HttpTransport = {
-      request: async (req) => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, remoteAddress: '93.184.216.34', abort: () => undefined,
+      request: async (_req) => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, remoteAddress: '93.184.216.34', abort: () => undefined,
         body: (async function* () { yield new Uint8Array(Buffer.from('<html><head><title>Wiki de cálculo</title></head><body><article><h1>Regla de la cadena</h1><p>La regla de la cadena deriva funciones compuestas.</p></article></body></html>')) })() })
     }
     const w = await importSourceIntoPack(pack, { type: 'url', url: 'http://93.184.216.34/cadena' }, { transport, trust: 'web' })

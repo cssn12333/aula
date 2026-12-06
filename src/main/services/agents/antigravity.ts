@@ -20,7 +20,6 @@ import {
   truncate,
   type CLIConclusion,
   type CLIEventParser,
-  type CLIFailure,
   type CLIParseStep
 } from './engine'
 import { AgentError, AgentL10n, CLIErrorClassifier, droppableFlag, type AgentErrorKind } from './errors'

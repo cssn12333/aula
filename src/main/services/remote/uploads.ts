@@ -30,7 +30,7 @@ export function safeUploadName(raw: string): string {
 }
 
 export class UploadStore {
-  constructor(private readonly dir: string, private readonly opts: { maxBytes?: number; grant?: (path: string) => boolean } = {}) {}
+  constructor(private readonly dir: string, private readonly opts: { maxBytes?: number; grant?: (path: string, deviceId: string) => boolean; revoke?: (deviceId: string) => void } = {}) {}
 
   private folder(deviceId: string, id: string): string { return join(this.dir, deviceId, id) }
 
@@ -71,7 +71,7 @@ export class UploadStore {
       rmSync(folder, { recursive: true, force: true, maxRetries: 3 })
       throw err
     }
-    this.opts.grant?.(path)
+    this.opts.grant?.(path, deviceId)
     return path
   }
 
@@ -98,7 +98,7 @@ export class UploadStore {
 
   /** Borra las copias viejas (y todas las de un dispositivo retirado, con `deviceId`). */
   sweep(now = Date.now(), deviceId?: string): void {
-    if (deviceId) { rmSync(join(this.dir, deviceId), { recursive: true, force: true }); return }
+    if (deviceId) { this.opts.revoke?.(deviceId); rmSync(join(this.dir, deviceId), { recursive: true, force: true }); return }
     let devices: string[]
     try { devices = readdirSync(this.dir) } catch { return }
     for (const d of devices) {

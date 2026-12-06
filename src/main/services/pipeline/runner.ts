@@ -307,6 +307,8 @@ export class GenerationPipeline {
     } catch (err) {
       this.finishWithError(err)
     } finally {
+      // Garantiza que ningún agente paralelo quede vivo en segundo plano si un error interrumpe la ejecución
+      this.controller.abort()
       if (this.laneTimer) { clearTimeout(this.laneTimer); this.laneTimer = undefined }
       this.closeLanes()
       this.recordGenerationMetadata()
@@ -887,7 +889,9 @@ export class GenerationPipeline {
     else this.stage('author', 'running', tr(`${toWrite.size} habilidad(es) · equipo de hasta ${this.gate.limit} agentes`, `${toWrite.size} skill(s) · team of up to ${this.gate.limit} agents`))
     const written = new Countdown(toWrite.size)
     const work: Array<Promise<void>> = skills.map(async (s) => {
-      if (toWrite.has(s.id)) { await this.authorSkill(s.id); written.done() }
+      if (toWrite.has(s.id)) {
+        try { await this.authorSkill(s.id) } finally { written.done() }
+      }
       if (!verify || this.controller.signal.aborted || this.fatal || !this.needsVerification(s.id)) return
       this.markVerifyStarted()
       await this.verifySkill(s.id, 'high')
@@ -898,7 +902,7 @@ export class GenerationPipeline {
       if (toWrite.size) { const e = this.finishAuthorStage(); if (e) { this.setFatal(e); return } }
       try { await this.crossCuttingStage(true) } catch (err) { if (!isCancelled(err, this.controller.signal) && err instanceof Error) this.setFatal(err) }
     })())
-    await Promise.all(work)
+    await waitForAll(work)
     if (this.fatal) {
       for (const g of ['author', 'crossCutting', 'verify'] as GenerationStage[]) if (this.state.stages[g] === 'running') this.stage(g, 'failed', this.fatal.message)
       throw this.fatal
@@ -975,6 +979,7 @@ export class GenerationPipeline {
   // MARK: Ampliar
 
   private async extendStage(instruction: string, skill: string | undefined): Promise<void> {
+    if (this.state.stages.author === 'done') return
     this.stage('author', 'running', tr('Aplicando tu petición', 'Applying your request'))
     // «Escribir este tema ahora» de un tema que ya tenía sus ejercicios: no se ofrece como listo con la lección a medias
     // («Pedir cambios» de un tema con lección deja seguir leyéndolo)

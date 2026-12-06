@@ -1,6 +1,6 @@
 // Idioma de los mensajes del motor (correcciones, química, matemáticas, tr()): el mismo de la interfaz, en los dos procesos.
-import { setMathLanguage } from './math'
-import { setChemLanguage } from './chem'
+import { setMathLanguage } from './math/core/i18n'
+import { setChemLanguage } from './chem/l10n'
 import { setAILocale } from '@shared/ai/i18n'
 
 export type EngineLanguage = 'es' | 'en'

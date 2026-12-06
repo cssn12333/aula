@@ -2,10 +2,10 @@
 // Android, para comprobarla en la JVM al compilar (tools/DemoTest.java).
 package com.luumlabs.aula;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Locale;
 
 final class DemoRequest {
@@ -59,14 +59,19 @@ final class DemoRequest {
 
     /** Lee de `in` hasta tener una petición entera; null si se corta antes o pasa de MAX. */
     static DemoRequest read(InputStream in) throws IOException {
-        ByteArrayOutputStream got = new ByteArrayOutputStream();
-        byte[] buf = new byte[16 * 1024];
-        while (got.size() <= MAX) {
-            int n = in.read(buf);
+        byte[] all = new byte[16 * 1024];
+        int total = 0;
+        while (total <= MAX) {
+            if (total == all.length) {
+                int nextLen = Math.min(MAX + 1, all.length * 2);
+                if (nextLen <= all.length) return null;
+                all = Arrays.copyOf(all, nextLen);
+            }
+            int n = in.read(all, total, all.length - total);
             if (n < 0) return null;
-            got.write(buf, 0, n);
-            byte[] all = got.toByteArray();
-            DemoRequest r = parse(all, all.length);
+            total += n;
+            if (total > MAX) return null;
+            DemoRequest r = parse(all, total);
             if (r != null) return r;
         }
         return null;

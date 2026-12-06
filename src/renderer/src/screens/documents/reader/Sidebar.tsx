@@ -160,17 +160,24 @@ function MarkRow({ mark }: { mark: DocumentAnnotation }) {
   const [draft, setDraft] = useState(mark.note ?? '')
   const [confirm, setConfirm] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (selected) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [selected])
+  useEffect(() => { if (selected) ref.current?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' }) }, [selected])
   const items: MenuItem[] = [
     ...MARK_COLORS.map((c): MenuItem => ({ label: t(`colors.${c}`), icon: <span className="h-3 w-3 rounded-full" style={{ background: markCSS(c) }} />, onSelect: () => void updateMark(mark.id, { color: c }) })),
     { label: t('marks.editNote'), icon: <Icon name="edit" size={14} />, separatorBefore: true, onSelect: () => { setDraft(mark.note ?? ''); setEditing(true) } },
     { label: t('marks.delete'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: () => setConfirm(true) }
   ]
   const save = (): void => { void updateMark(mark.id, { note: draft }); setEditing(false) }
+  const openMark = (): void => { set({ selectedMark: mark.id }); goTo(mark.page) }
   return (
     <motion.div ref={ref} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }}
-      onClick={() => { set({ selectedMark: mark.id }); goTo(mark.page) }}
-      className={cx('rounded-[12px] p-2.5 transition-colors cursor-default', selected ? 'bg-accent-wash' : 'bg-fill1 hover:bg-fill2')}>
+      role="button"
+      tabIndex={0}
+      onClick={openMark}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMark() }
+      }}
+      className={cx('rounded-[12px] p-2.5 transition-colors cursor-default outline-none focus-visible:ring-2 focus-visible:ring-accent-line', selected ? 'bg-accent-wash' : 'bg-fill1 hover:bg-fill2')}>
       <div className="flex items-center gap-1.5">
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: markCSS(mark.color) }} />
         <span className="t-caption font-semibold text-text2 tabular">{t('reader.pageShort', { n: mark.page })}</span>

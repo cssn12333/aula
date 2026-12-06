@@ -94,14 +94,22 @@ function ensureTicker(t: (k: string) => string) {
 }
 
 export function useTimerRemaining(): number {
-  const { endsAt, remaining } = useTimer()
-  const [, setNow] = useState(0)
+  const endsAt = useTimer((s) => s.endsAt)
+  const remaining = useTimer((s) => s.remaining)
+  const live = useAmbient('activity')
+  const [shown, setShown] = useState(() => (endsAt ? Math.max(0, Math.round((endsAt - Date.now()) / 1000)) : remaining))
   useEffect(() => {
-    if (!endsAt) return
-    const id = setInterval(() => setNow(Date.now()), 250)
+    if (!endsAt) {
+      setShown(remaining)
+      return
+    }
+    const update = () => setShown(Math.max(0, Math.round((endsAt - Date.now()) / 1000)))
+    update()
+    if (!live) return
+    const id = setInterval(update, 250)
     return () => clearInterval(id)
-  }, [endsAt])
-  return endsAt ? Math.max(0, Math.round((endsAt - Date.now()) / 1000)) : remaining
+  }, [endsAt, remaining, live])
+  return endsAt ? shown : remaining
 }
 
 export default function TimerTool({ compact }: ToolProps) {

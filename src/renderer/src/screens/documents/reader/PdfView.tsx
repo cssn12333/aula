@@ -1,7 +1,7 @@
 // Páginas de un PDF con pdf.js: cada una se dibuja en un lienzo (nítido en pantallas retina) cuando se acerca a la vista y se
 // suelta cuando se aleja; encima, la capa de texto (seleccionar, copiar, buscar) y las marcas guardadas (resaltar, subrayar,
 // tachar y los globos de las notas en el margen). Las marcas están en puntos del PDF, como en la app Swift.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PageViewport, RenderTask } from 'pdfjs-dist'
 import { useTranslation } from 'react-i18next'
 import type { DocumentAnnotation, DocumentEntry } from '@shared/documents'
@@ -35,7 +35,69 @@ export function PdfView({ entry }: { entry: DocumentEntry }) {
   const zoom = useReader((s) => s.zoom)
   const scale = useReader((s) => s.scale)
   const jump = useReader((s) => s.jump)
+  const marks = useReader((s) => s.marks)
   const set = useReader((s) => s.set)
+  const [nearPages, setNearPages] = useState<ReadonlySet<number>>(() => new Set([1, 2]))
+  const pageEls = useRef(new Map<number, HTMLElement>())
+  const ioRef = useRef<IntersectionObserver | null>(null)
+  const scrollRaf = useRef(0)
+
+  const marksByPage = useMemo(() => {
+    const map = new Map<number, DocumentAnnotation[]>()
+    for (const m of marks) {
+      let arr = map.get(m.page)
+      if (!arr) { arr = []; map.set(m.page, arr) }
+      arr.push(m)
+    }
+    return map
+  }, [marks])
+
+  // Un solo IntersectionObserver para todo el PDF (evita cientos de observers y limita RAM en iOS/WebKit)
+  useEffect(() => {
+    const root = scroller.current
+    if (!root || !pdf || !fitted) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        setNearPages((prev) => {
+          let next: Set<number> | null = null
+          for (const e of entries) {
+            const n = Number((e.target as HTMLElement).dataset.page)
+            if (!n) continue
+            const has = prev.has(n)
+            if (e.isIntersecting && !has) {
+              next ??= new Set(prev)
+              next.add(n)
+            } else if (!e.isIntersecting && has) {
+              next ??= new Set(prev)
+              next.delete(n)
+            }
+          }
+          return next ?? prev
+        })
+      },
+      { root, rootMargin: '400px 0px' }
+    )
+    ioRef.current = io
+    for (const el of pageEls.current.values()) io.observe(el)
+    return () => {
+      io.disconnect()
+      if (ioRef.current === io) ioRef.current = null
+    }
+  }, [pdf, fitted])
+
+  const registerPage = useCallback((n: number, el: HTMLElement | null) => {
+    const prev = pageEls.current.get(n)
+    if (prev && prev !== el) {
+      ioRef.current?.unobserve(prev)
+      pageEls.current.delete(n)
+    }
+    if (el) {
+      pageEls.current.set(n, el)
+      ioRef.current?.observe(el)
+    }
+  }, [])
+
+  useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current) }, [])
 
   useEffect(() => {
     let alive = true
@@ -92,16 +154,24 @@ export function PdfView({ entry }: { entry: DocumentEntry }) {
     if (target) el.scrollTo({ top: target.offsetTop - 16, behavior: Math.abs(target.offsetTop - el.scrollTop) > 4000 ? 'auto' : 'smooth' })
   }, [jump, pdf, fitted])
 
-  // la página que se está leyendo
+  // la página que se está leyendo (una sola lectura por fotograma, búsqueda binaria sobre las referencias ya registradas)
   const onScroll = (): void => {
-    const el = scroller.current
-    if (!el) return
     hideBar()
-    const line = el.scrollTop + el.clientHeight * 0.35
-    const pages = el.querySelectorAll<HTMLElement>('[data-page]')
-    let current = 1
-    for (const p of pages) { if (p.offsetTop <= line) current = Number(p.dataset.page); else break }
-    if (current !== useReader.getState().page) set({ page: current })
+    if (scrollRaf.current) return
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = 0
+      const el = scroller.current
+      if (!el || !pdf) return
+      const line = el.scrollTop + el.clientHeight * 0.35
+      let lo = 1, hi = pdf.numPages, current = 1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        const node = pageEls.current.get(mid)
+        if (!node || node.offsetTop <= line) { current = mid; lo = mid + 1 }
+        else hi = mid - 1
+      }
+      if (current !== useReader.getState().page) set({ page: current })
+    })
   }
 
   useFindHighlights()
@@ -113,12 +183,14 @@ export function PdfView({ entry }: { entry: DocumentEntry }) {
     <div ref={scroller} onScroll={onScroll} onMouseUp={(e) => onPdfMouseUp(e)} className="relative h-full overflow-auto" style={{ padding: `${PAD}px ${PAD}px 120px` }}>
       <div className="mx-auto flex w-max flex-col items-center gap-5">
         {fitted && Array.from({ length: pdf.numPages }, (_, i) => (
-          <PdfPage key={i + 1} pdf={pdf} n={i + 1} scale={scale} base={size} scroller={scroller} />
+          <PdfPage key={i + 1} pdf={pdf} n={i + 1} scale={scale} base={size} near={nearPages.has(i + 1)} marks={marksByPage.get(i + 1) ?? EMPTY_MARKS} registerPage={registerPage} />
         ))}
       </div>
     </div>
   )
 }
+
+const EMPTY_MARKS: DocumentAnnotation[] = []
 
 /** Al soltar el ratón: lo seleccionado (con sus rectángulos en puntos del PDF) o, con un clic, la marca que hay debajo. */
 function onPdfMouseUp(e: React.MouseEvent): void {
@@ -191,29 +263,25 @@ function useFindHighlights(): void {
 
 // MARK: - Una página
 
-const PdfPage = memo(function PdfPage({ pdf, n, scale, base, scroller }: { pdf: PDFDocumentProxy; n: number; scale: number; base: { w: number; h: number }; scroller: React.RefObject<HTMLDivElement | null> }) {
-  const ref = useRef<HTMLDivElement>(null)
+const PdfPage = memo(function PdfPage({ pdf, n, scale, base, near, marks, registerPage }: { pdf: PDFDocumentProxy; n: number; scale: number; base: { w: number; h: number }; near: boolean; marks: DocumentAnnotation[]; registerPage: (n: number, el: HTMLElement | null) => void }) {
   const holderRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(n <= 2)
   const [size, setSize] = useState(base)
   const [vp, setVp] = useState<PageViewport | null>(null)
   const [drawn, setDrawn] = useState(false)
-  const marks = useReader((s) => s.marks)
-  const selectedMark = useReader((s) => s.selectedMark)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver((es) => { for (const e of es) setNear(e.isIntersecting) }, { root: scroller.current, rootMargin: '1400px 0px' })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [scroller])
+  const selectedMark = useReader((s) => (marks.length ? s.selectedMark : null))
+  const setNode = useCallback((el: HTMLDivElement | null) => registerPage(n, el), [n, registerPage])
 
   // Cada dibujo va a un lienzo nuevo que sustituye al anterior cuando está listo (mientras, se ve el anterior escalado, sin
   // parpadeo). Con el zoom, el dibujo anterior se cancela justo antes de empezar el nuevo (pdf.js sigue leyendo la página);
   // al alejarse no se corta nada: si pdf.js deja a medias una fuente Type 3, se queda sin glifos para todo el documento.
   const drawing = useRef<RenderTask | null>(null)
+  useEffect(() => () => {
+    drawing.current?.cancel()
+    drawing.current = null
+    if (holderRef.current) releaseCanvases(holderRef.current)
+    textLayers.delete(n)
+  }, [n])
   useEffect(() => {
     let stale = false
     void (async () => {
@@ -271,19 +339,18 @@ const PdfPage = memo(function PdfPage({ pdf, n, scale, base, scroller }: { pdf: 
   }, [near, scale, pdf, n])
 
   const w = size.w * scale, h = size.h * scale
-  const mine = marks.filter((m) => m.page === n)
   return (
     <div
-      ref={ref}
+      ref={setNode}
       data-page={n}
       className="pdf-page relative shrink-0 bg-white"
       style={{ width: w, height: h, ['--scale-factor' as string]: scale, ['--total-scale-factor' as string]: scale, ['--user-unit' as string]: 1, ['--scale-round-x' as string]: '1px', ['--scale-round-y' as string]: '1px' }}
     >
       <div ref={holderRef} className="absolute inset-0" />
       {!drawn && <div className="absolute inset-0 grid place-items-center"><span className="font-serif text-[40px] text-black/[0.07] tabular">{n}</span></div>}
-      {vp && <MarksLayer marks={mine} vp={vp} selected={selectedMark} />}
+      {vp && <MarksLayer marks={marks} vp={vp} selected={selectedMark} />}
       <div ref={textRef} className="textLayer selectable" />
-      {vp && <NotePins marks={mine} vp={vp} width={w} />}
+      {vp && <NotePins marks={marks} vp={vp} width={w} />}
     </div>
   )
 })
@@ -325,10 +392,12 @@ function NotePins({ marks, vp, width }: { marks: DocumentAnnotation[]; vp: PageV
         return (
           <button
             key={m.id}
+            type="button"
             title={m.note}
+            aria-label={m.note || m.text || 'Note'}
             onMouseUp={(e) => e.stopPropagation()}
             onClick={() => set({ selectedMark: m.id, showSidebar: true, sidebar: 'marks' })}
-            className="absolute z-[2] grid h-[22px] w-[22px] place-items-center rounded-full shadow-[var(--e2)] text-[#3a2e10] hover:scale-110 transition-transform"
+            className="absolute z-[2] touch-target grid h-[22px] w-[22px] place-items-center rounded-full shadow-[var(--e2)] text-[#3a2e10] hover:scale-110 transition-transform"
             style={{ left: Math.min(width - 26, Math.max(width - 30, b.x + b.w + 6)), top, background: markCSS(m.color, 1) }}
           >
             <Icon name="note" size={12} />

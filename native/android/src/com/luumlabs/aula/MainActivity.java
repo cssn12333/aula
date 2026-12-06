@@ -22,6 +22,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,6 +32,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.TextUtils;
+import android.util.Base64;
 import android.util.TypedValue;
 import android.view.DisplayCutout;
 import android.view.Gravity;
@@ -41,12 +45,15 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -67,6 +74,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -77,6 +85,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
 
@@ -95,6 +105,8 @@ public final class MainActivity extends Activity {
     private static final String GATE_HEADER = "X-Aula-Gate";
     private static final String DOWNLOAD = "https://github.com/luumlabs/aula/releases/latest";
     private static final int PICK_FILES = 7;
+    private static final int SAVE_FILE = 8;
+    private static final int MAX_DOWNLOAD_BYTES = 25 << 20;
     /**
      * «Atrás» dentro de la interfaz: se le pregunta primero (window.__aulaBack cierra lo que haya abierto encima o vuelve
      * a la pantalla anterior, y dice si lo hizo; deviceBack.ts). true: lo atendió.
@@ -107,12 +119,22 @@ public final class MainActivity extends Activity {
     private static final String TAB_TITLE = "android.support.customtabs.extra.TITLE_VISIBILITY";
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** Pool separado para comprobaciones /health (deduplicadas y cancelables) y para demo/exportaciones (sin bloquearse entre sí). */
+    private final ExecutorService probeExec = Executors.newSingleThreadExecutor();
+    private final ExecutorService demoExec = Executors.newSingleThreadExecutor();
+    private final AtomicInteger probeGen = new AtomicInteger();
+    private Future<?> activeProbe;
     private final Tailnet.Listener events = this::onTailnet;
     /** «No responde»: se vuelve a intentar cada pocos segundos (uno solo a la vez, aunque se pida varias veces). */
     private final Runnable retry = this::retryNow;
+    private final Runnable paintFallback = this::markWebPainted;
+    private final List<Long> renderCrashTimes = new ArrayList<>();
     private Tailnet tailnet;
     private SharedPreferences prefs;
+    private ConnectivityManager.NetworkCallback netCallback;
+    private boolean netCallbackSeen;
+    private boolean webPainted;
+    private byte[] pendingDownloadBytes;
 
     private Stage stage = Stage.STARTING;
     private String authURL;
@@ -194,10 +216,46 @@ public final class MainActivity extends Activity {
         tailnet = Tailnet.get(this);
         tailnet.listen(events);
         tailnet.start();
+        registerNetworkWatch();
         devPort = devPortOf(getIntent());
         if (devPort > 0) showLocal(devPort, "/");
         else render();
         updateBack();
+    }
+
+    private void registerNetworkWatch() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return;
+        ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                main.post(() -> {
+                    if (isDestroyed()) return;
+                    if (!netCallbackSeen) {
+                        netCallbackSeen = true;
+                        return;
+                    }
+                    if (tailnet != null) tailnet.refresh();
+                    if (stage == Stage.UNREACHABLE && !local()) retryNow();
+                });
+            }
+        };
+        try {
+            cm.registerNetworkCallback(new NetworkRequest.Builder().build(), cb);
+            netCallback = cb;
+        } catch (RuntimeException ignored) {
+            // sin permiso o sistema restringido: se sigue funcionando con los reintentos habituales
+        }
+    }
+
+    private void unregisterNetworkWatch() {
+        ConnectivityManager.NetworkCallback cb = netCallback;
+        netCallback = null;
+        if (cb == null) return;
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null) {
+            try { cm.unregisterNetworkCallback(cb); } catch (RuntimeException ignored) { }
+        }
     }
 
     @Override
@@ -214,6 +272,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (web != null) web.onResume();
         tailnet.listen(events);
         if (!tailnet.running()) tailnet.start();
         else tailnet.refresh();
@@ -224,6 +283,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (web != null) web.onPause();
         // la cookie que enlaza este teléfono con la Aula, recién puesta al escribir el código, no se pierde si se cierra la app
         CookieManager.getInstance().flush();
     }
@@ -239,12 +299,21 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         // nada de lo pendiente (el reintento de «no responde», la respuesta de una comprobación) toca ya esta actividad
         main.removeCallbacksAndMessages(null);
+        unregisterNetworkWatch();
+        if (Build.VERSION.SDK_INT >= 33 && pageBack != null) pageBack.set(this, false);
         // al cerrar la app de verdad (no al girar ni al cambiar de tema), el proceso de Tailscale se va con ella; pero si
         // otra actividad ya escucha (se abrió la app antes de que esta terminara de cerrarse), sigue para ella
         if (tailnet.unlisten(events) && isFinishing()) tailnet.stop();
         if (demo != null) demo.stop();
-        if (web != null) web.destroy();
-        io.shutdownNow();
+        if (web != null) {
+            if (root != null) root.removeView(web);
+            web.removeJavascriptInterface("aulaApp");
+            web.destroy();
+            web = null;
+        }
+        if (activeProbe != null) activeProbe.cancel(true);
+        probeExec.shutdownNow();
+        demoExec.shutdownNow();
         super.onDestroy();
     }
 
@@ -299,6 +368,24 @@ public final class MainActivity extends Activity {
             pendingFiles.onReceiveValue(got);
             pendingFiles = null;
             photo = null;
+            return;
+        }
+        if (request == SAVE_FILE) {
+            final byte[] bytes = pendingDownloadBytes;
+            pendingDownloadBytes = null;
+            final Uri dest = result == RESULT_OK && data != null ? data.getData() : null;
+            if (bytes != null && dest != null && !demoExec.isShutdown()) {
+                demoExec.execute(() -> {
+                    try (OutputStream out = getContentResolver().openOutputStream(dest)) {
+                        if (out != null) {
+                            out.write(bytes);
+                            out.flush();
+                        }
+                    } catch (IOException ignored) {
+                        // el proveedor rechazó la escritura
+                    }
+                });
+            }
             return;
         }
         super.onActivityResult(request, result, data);
@@ -490,14 +577,16 @@ public final class MainActivity extends Activity {
 
     /** ¿Al otro lado del túnel responde Aula? Si sí, se abre su interfaz (con la llave del túnel en una cookie). */
     private void checkTunnel() {
-        if (isDestroyed() || io.isShutdown() || port <= 0 || local()) return;
+        if (isDestroyed() || probeExec.isShutdown() || port <= 0 || local()) return;
         final int p = port;
         final String s = secret;
-        io.execute(() -> {
+        final int gen = probeGen.incrementAndGet();
+        if (activeProbe != null) activeProbe.cancel(true);
+        activeProbe = probeExec.submit(() -> {
             Tunnel.Probe answer = probe(p, s);
             main.post(() -> {
-                // la actividad ya se cerró, o entretanto llegó otro túnel o se abrió la demostración
-                if (isDestroyed() || p != port || local()) return;
+                // la actividad ya se cerró, o entretanto llegó otro túnel, otra comprobación o se abrió la demostración
+                if (isDestroyed() || gen != probeGen.get() || p != port || local()) return;
                 if (answer == Tunnel.Probe.AULA) {
                     showAula();
                     return;
@@ -573,15 +662,33 @@ public final class MainActivity extends Activity {
         if (port != shownPort) {
             // en el túnel nuevo, en la misma pantalla en la que estaba (la interfaz la apunta en el fragmento «#…»)
             String fragment = "";
-            String from = restoreURL != null ? restoreURL : web.getUrl();
+            String from = restoreURL != null ? restoreURL : web != null ? web.getUrl() : null;
             if (from != null && from.contains("#")) fragment = from.substring(from.indexOf('#'));
             restoreURL = null;
             shownPort = port;
             forgetHistory = true;
             pageCanGoBack = false;
+            expectPaint();
             web.loadUrl(base + "/" + fragment);
         }
         setStage(Stage.READY);
+    }
+
+    private void expectPaint() {
+        webPainted = false;
+        main.removeCallbacks(paintFallback);
+        main.postDelayed(paintFallback, 5000);
+    }
+
+    private void markWebPainted() {
+        main.removeCallbacks(paintFallback);
+        if (webPainted || isDestroyed()) return;
+        webPainted = true;
+        if (stage == Stage.READY) {
+            render();
+            applyInsets();
+            applyLook();
+        }
     }
 
     /** ¿Es `u` la interfaz que se enseña (el túnel, la demostración o el Mac por adb)? */
@@ -613,10 +720,15 @@ public final class MainActivity extends Activity {
         leaveTunnel();
     }
 
-    /** La interfaz no cargó (su túnel se cerró): se pide otro. En la demostración, se vuelve a abrir. */
+    /** La interfaz no cargó (su túnel se cerró): se pide otro. En la demostración, se reinicia directo sin pasar por Tailnet. */
     private void webFailed() {
         if (inDemo) {
-            exitDemo();
+            if (demo != null) { demo.stop(); demo = null; }
+            inDemo = false;
+            pageDemoNotice = false;
+            shownPort = 0;
+            pageCanGoBack = false;
+            webPainted = false;
             startDemo();
             return;
         }
@@ -666,7 +778,10 @@ public final class MainActivity extends Activity {
                 tailnet.logout();
                 lostTunnel();
                 restoreURL = null;
-                CookieManager.getInstance().removeAllCookies(null);
+                CookieManager cm = CookieManager.getInstance();
+                cm.removeAllCookies(null);
+                cm.flush();
+                WebStorage.getInstance().deleteAllData();
                 web.clearCache(true);
                 web.loadUrl("about:blank");
                 setStage(Stage.STARTING);
@@ -703,17 +818,18 @@ public final class MainActivity extends Activity {
         shownPort = p;
         forgetHistory = true;
         pageCanGoBack = false;
+        expectPaint();
         web.loadUrl("http://127.0.0.1:" + p + path);
         show(Stage.READY);
     }
 
     /** Abre la demostración: el curso de ejemplo, servido por la propia app. */
     private void startDemo() {
-        if (!demoBundled || demoStarting || inDemo || devPort > 0) return;
+        if (!demoBundled || demoStarting || inDemo || devPort > 0 || demoExec.isShutdown()) return;
         demoStarting = true;
         String unavailable = getString(R.string.demo_unavailable);
         String reply = getString(R.string.demo_chat_reply);
-        io.execute(() -> {
+        demoExec.execute(() -> {
             DemoServer server = null;
             int p = 0;
             try {
@@ -793,9 +909,20 @@ public final class MainActivity extends Activity {
         bands.setPaper(color(R.color.paper));
         root.setBackground(bands);
 
-        web = new WebView(this);
-        web.setBackgroundColor(Color.TRANSPARENT);
-        WebSettings s = web.getSettings();
+        web = createWebView();
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        buildDemoBar();
+        buildSheet();
+
+        setContentView(root);
+        fitSystemBars();
+    }
+
+    private WebView createWebView() {
+        WebView w = new WebView(this);
+        w.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -807,12 +934,14 @@ public final class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setSupportMultipleWindows(false);
-        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        w.setOverScrollMode(View.OVER_SCROLL_NEVER);
         // mantener pulsado selecciona y copia lo que se lee (lo `.selectable`: una respuesta de Aula, la lección); en los
         // controles no, porque shell.js les quita la selección con CSS
-        web.setHapticFeedbackEnabled(false);
-        web.addJavascriptInterface(new AppBridge(), "aulaApp");
-        web.setWebViewClient(new WebViewClient() {
+        w.setHapticFeedbackEnabled(false);
+        w.addJavascriptInterface(new AppBridge(), "aulaApp");
+        w.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) ->
+            handleDownload(url, contentDisposition, mimetype));
+        w.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
@@ -852,11 +981,13 @@ public final class MainActivity extends Activity {
             public void onPageCommitVisible(WebView view, String url) {
                 // antes de que se vea: sin zoom ni destellos, y los márgenes de las barras
                 dressPage(view);
+                if (url != null && isShown(Uri.parse(url))) markWebPainted();
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 dressPage(view);
+                if (url != null && isShown(Uri.parse(url))) markWebPainted();
                 updateBack();
             }
 
@@ -872,8 +1003,41 @@ public final class MainActivity extends Activity {
                 boolean gone = code == 403 || code == 502 || code == 503 || code == 504;
                 if (gone && request.isForMainFrame() && stage == Stage.READY && !local() && isShown(request.getUrl())) webFailed();
             }
+
+            /** Android mató el proceso del WebView por memoria: recreamos la vista limpiamente en vez de cerrar la app entera. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (isDestroyed() || view != web) return true;
+                String prevUrl = view.getUrl();
+                if (root != null) root.removeView(view);
+                view.removeJavascriptInterface("aulaApp");
+                view.destroy();
+                web = createWebView();
+                if (root != null) {
+                    root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+                pageCanGoBack = false;
+                edgeToEdge = false;
+                pushedVars = "";
+                long now = System.currentTimeMillis();
+                renderCrashTimes.removeIf(ts -> now - ts > 30_000L);
+                renderCrashTimes.add(now);
+                if (renderCrashTimes.size() > 3) {
+                    renderCrashTimes.clear();
+                    webFailed();
+                    return true;
+                }
+                applyInsets();
+                if (stage == Stage.READY && shownPort > 0) {
+                    expectPaint();
+                    String targetUrl = prevUrl != null && isShown(Uri.parse(prevUrl)) ? prevUrl : ("http://127.0.0.1:" + shownPort + "/");
+                    web.loadUrl(targetUrl);
+                }
+                render();
+                return true;
+            }
         });
-        web.setWebChromeClient(new WebChromeClient() {
+        w.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (pendingFiles != null) pendingFiles.onReceiveValue(null);
@@ -921,13 +1085,73 @@ public final class MainActivity extends Activity {
                 return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
             }
         });
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return w;
+    }
 
-        buildDemoBar();
-        buildSheet();
+    /** Descargas de la interfaz (`<a download>`, `blob:` o archivos del túnel): guarda con el selector nativo de Android. */
+    private void handleDownload(String url, String contentDisposition, String mimetype) {
+        if (TextUtils.isEmpty(url) || web == null) return;
+        String mime = TextUtils.isEmpty(mimetype) ? "application/octet-stream" : mimetype;
+        String name = URLUtil.guessFileName(url, contentDisposition, mime);
+        if (url.startsWith("blob:")) {
+            String js = "(async () => { try { const r = await fetch(" + JSONObject.quote(url) + "); const b = await r.blob();"
+                + " if (b.size > " + MAX_DOWNLOAD_BYTES + ") return;"
+                + " const fr = new FileReader(); fr.onload = () => { const s = String(fr.result || ''); const i = s.indexOf(',');"
+                + " if (i >= 0 && window.aulaApp && window.aulaApp.saveDownload) window.aulaApp.saveDownload("
+                + JSONObject.quote(name) + ", b.type || " + JSONObject.quote(mime) + ", s.slice(i + 1)); }; fr.readAsDataURL(b); } catch {} })()";
+            web.evaluateJavascript(js, null);
+            return;
+        }
+        Uri u = Uri.parse(url);
+        if (!isShown(u) || demoExec.isShutdown()) return;
+        final String gate = !local() ? secret : null;
+        demoExec.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(10_000);
+                c.setReadTimeout(30_000);
+                c.setInstanceFollowRedirects(false);
+                if (gate != null) c.setRequestProperty(GATE_HEADER, gate);
+                String cookie = CookieManager.getInstance().getCookie(url);
+                if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                if (c.getResponseCode() != 200) return;
+                byte[] bytes = readBytes(c.getInputStream(), MAX_DOWNLOAD_BYTES);
+                if (bytes != null) main.post(() -> offerSaveDocument(name, mime, bytes));
+            } catch (IOException ignored) {
+                // descarga interrumpida
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        });
+    }
 
-        setContentView(root);
-        fitSystemBars();
+    private static byte[] readBytes(InputStream in, int max) throws IOException {
+        try (InputStream src = in) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            while ((n = src.read(buf)) > 0) {
+                if (out.size() + n > max) return null;
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private void offerSaveDocument(String name, String mime, byte[] bytes) {
+        if (isDestroyed() || bytes == null) return;
+        pendingDownloadBytes = bytes;
+        String safeName = TextUtils.isEmpty(name) ? "aula-export" : name.replace('/', '_');
+        Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(TextUtils.isEmpty(mime) ? "application/octet-stream" : mime)
+            .putExtra(Intent.EXTRA_TITLE, safeName);
+        try {
+            startActivityForResult(save, SAVE_FILE);
+        } catch (ActivityNotFoundException e) {
+            pendingDownloadBytes = null;
+        }
     }
 
     /** Lo que la página necesita de la app cada vez que se carga: Shell.js y los márgenes de las barras. */
@@ -1029,7 +1253,7 @@ public final class MainActivity extends Activity {
     }
 
     private boolean demoBarShown() {
-        return inDemo && !pageDemoNotice && stage == Stage.READY;
+        return inDemo && !pageDemoNotice && stage == Stage.READY && webPainted;
     }
 
     /** La hoja de espera (las pantallas propias), con los colores, los textos y las medidas de ahora. */
@@ -1313,7 +1537,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         if (root == null) return;
-        boolean ready = stage == Stage.READY;
+        boolean ready = stage == Stage.READY && webPainted;
         web.setVisibility(ready ? View.VISIBLE : View.INVISIBLE);
         sheet.setVisibility(ready ? View.GONE : View.VISIBLE);
         demoBar.setVisibility(demoBarShown() ? View.VISIBLE : View.GONE);
@@ -1331,6 +1555,7 @@ public final class MainActivity extends Activity {
         boolean demoHere = false;
         switch (stage) {
             case STARTING:
+            case READY:
                 title.setVisibility(View.GONE);
                 body.setText(R.string.starting);
                 actions.addView(spinner());
@@ -1389,7 +1614,7 @@ public final class MainActivity extends Activity {
         if (demoHere && demoBundled) actions.addView(quiet(R.string.demo_action, v -> startDemo()));
 
         // al arrancar, los pasos de la primera vez solo la primera vez
-        boolean quietStart = stage == Stage.STARTING && prefs.getBoolean(REACHED, false);
+        boolean quietStart = (stage == Stage.STARTING || stage == Stage.READY) && prefs.getBoolean(REACHED, false);
         String[] names = { getString(R.string.step_1), getString(R.string.step_2), getString(R.string.step_3) };
         steps.setText(getString(R.string.step_label, step, names[step - 1]));
         steps.setVisibility(quietStart ? View.INVISIBLE : View.VISIBLE);
@@ -1603,6 +1828,7 @@ public final class MainActivity extends Activity {
         if (lookIsExplicit(o)) prefs.edit().putString(LOOK, json).apply();
         else prefs.edit().remove(LOOK).apply();
         applyLook();
+        if (stage == Stage.READY) markWebPainted();
     }
 
     /**
@@ -1652,15 +1878,21 @@ public final class MainActivity extends Activity {
      * bajo las barras y deja sitio con --aula-safe-*), fontScale() y supportLink() (si Acerca de puede enseñar «Apoya a
      * Aula»).
      */
+    private boolean fromShownPage() {
+        if (isDestroyed() || web == null) return false;
+        String url = web.getUrl();
+        return url != null && isShown(Uri.parse(url));
+    }
+
     private final class AppBridge {
         @JavascriptInterface
         public void page(String json) {
-            main.post(() -> { if (!isDestroyed()) onPageLook(json); });
+            main.post(() -> { if (fromShownPage()) onPageLook(json); });
         }
 
         @JavascriptInterface
         public void switchAula() {
-            main.post(() -> { if (!isDestroyed()) chooseAnother(); });
+            main.post(() -> { if (fromShownPage()) chooseAnother(); });
         }
 
         @JavascriptInterface
@@ -1671,7 +1903,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void setCanGoBack(boolean can) {
             main.post(() -> {
-                if (isDestroyed()) return;
+                if (!fromShownPage()) return;
                 pageCanGoBack = can;
                 updateBack();
             });
@@ -1679,18 +1911,18 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void showLicenses() {
-            main.post(() -> { if (!isDestroyed()) openLicenses(); });
+            main.post(() -> { if (fromShownPage()) openLicenses(); });
         }
 
         @JavascriptInterface
         public void exitDemo() {
-            main.post(() -> { if (!isDestroyed()) MainActivity.this.exitDemo(); });
+            main.post(() -> { if (fromShownPage()) MainActivity.this.exitDemo(); });
         }
 
         @JavascriptInterface
         public void demoNotice(boolean on) {
             main.post(() -> {
-                if (isDestroyed()) return;
+                if (!fromShownPage()) return;
                 pageDemoNotice = inDemo && on;
                 render();
                 applyInsets();
@@ -1700,10 +1932,25 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void edgeToEdge(boolean on) {
             main.post(() -> {
-                if (isDestroyed() || edgeToEdge == on) return;
+                if (!fromShownPage() || edgeToEdge == on) return;
                 edgeToEdge = on;
                 pushedVars = "";
                 applyInsets();
+            });
+        }
+
+        @JavascriptInterface
+        public void saveDownload(String name, String mime, String base64) {
+            if (base64 == null || base64.length() > (MAX_DOWNLOAD_BYTES * 4) / 3 + 64) return;
+            final byte[] bytes;
+            try {
+                bytes = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            if (bytes.length > MAX_DOWNLOAD_BYTES) return;
+            main.post(() -> {
+                if (fromShownPage()) offerSaveDocument(name, mime, bytes);
             });
         }
 

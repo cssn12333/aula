@@ -85,7 +85,7 @@ export function StudyFrame({ capsule, bottom, children, onExit, wide, reading, s
               data-study-bottom
               // en el teléfono la sesión llega hasta abajo (sin pestañas): la barra queda por encima de la de inicio, y siempre
               // abajo del todo (mt-auto), no flotando a media pantalla bajo un ejercicio corto ni saltando de uno a otro
-              className="pointer-events-none sticky bottom-0 z-20 flex shrink-0 justify-center px-6 pt-6 pb-5 phone:mt-auto phone:px-3 phone:pb-[calc(env(safe-area-inset-bottom,0px)+12px)]"
+              className="pointer-events-none sticky bottom-0 z-20 flex shrink-0 justify-center px-6 pt-6 pb-5 phone:mt-auto phone:px-3 phone:pb-[calc(var(--safe-bottom,0px)+12px)]"
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}

@@ -12,8 +12,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
-import { gzipSync } from 'node:zlib'
+import { readFile } from 'node:fs/promises'
+import { gzip } from 'node:zlib'
+import { promisify } from 'node:util'
 import type { AddressInfo } from 'node:net'
+
+const gzipAsync = promisify(gzip)
 import { PairingError, type DeviceRegistry, type RemoteDeviceView } from '@main/services/remote/devices'
 import { noopValue, reachesDevices, remoteCall, rewriteAssets } from '@main/services/remote/policy'
 import { DEVICE_VIEWPORT, pairingPage, REMOTE_BRIDGE_JS, REMOTE_MANIFEST } from '@main/services/remote/bridge'
@@ -23,7 +27,7 @@ import { toErrorInfo } from '@main/services/errors'
 import { log } from '@main/services/log'
 import type { AIRecipient } from '@shared/ai/recipient'
 import { tr } from '@shared/ai/i18n'
-import { APP_CSP, mimeFor, resolveAppUrl, resolveAssetUrl } from '../protocol'
+import { APP_CSP, ASSET_CSP, assetMimeFor, mimeFor, resolveAppUrl, resolveAssetUrl } from '../protocol'
 import { dispatchRemote, onEmit } from '../rpc'
 
 /** La cookie con la ficha del dispositivo. Cada instalación usa la suya (`aula_device_<id>`): un dispositivo que abre un Mac y
@@ -54,7 +58,7 @@ export interface RemoteServerOptions {
   /** El nombre de la cookie de esta instalación (por defecto, el de siempre). Se sigue aceptando `aula_device`. */
   cookieName?: string
   /** Dónde corre Aula: en el Mac, en Windows (con su ventana) o como servidor. Cambia lo que dicen la página de vincular y los avisos. */
-  host?: 'mac' | 'windows' | 'server'
+  host?: 'mac' | 'windows' | 'linux' | 'server'
   /** La consola del servidor (`/admin/…`), solo en Aula como servidor. */
   admin?: { token: string; status: () => unknown; link: (owner: boolean) => unknown }
   /** A quién mandaría Aula ahora los datos (ai/recipients.ts). Sin esto no hay aviso de la IA (las pruebas de siempre). */
@@ -88,6 +92,9 @@ export class RemoteServer {
     if (this.server) return this.port
     const server = createServer((req, res) => { void this.route(req, res).catch((err) => { log.warn('[remoto] petición', err); this.fail(res, 500, 'internal') }) })
     server.keepAliveTimeout = 65_000
+    server.headersTimeout = 30_000
+    // subidas grandes por Tailscale (hasta 4 GB) pueden superar los 5 min por defecto de Node; el tamaño y las cabeceras siguen acotados
+    server.requestTimeout = 0
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(this.o.port ?? 0, '127.0.0.1', () => { server.off('error', reject); resolve() })
@@ -114,6 +121,19 @@ export class RemoteServer {
   /** Corta ya los flujos de eventos de un dispositivo (se acaba de retirar): no recibe nada más, ni el aviso de su retirada. */
   disconnect(id: string): void {
     for (const [s, deviceId] of [...this.streams]) if (deviceId === id) this.drop(s)
+  }
+
+  /** Envía un evento solo a un dispositivo concreto (p. ej. cambio en vivo de sus permisos `manageAI`). */
+  notifyDevice(id: string, event: string, payload: unknown): void {
+    if (!this.streams.size) return
+    let line: string
+    try { line = rewriteAssets(JSON.stringify({ event, payload })) + '\n' } catch { return }
+    for (const [s, deviceId] of [...this.streams]) {
+      if (deviceId !== id) continue
+      const device = this.o.devices.active(id)
+      if (!device) { this.drop(s); continue }
+      try { s.write(line) } catch { this.streams.delete(s) }
+    }
   }
 
   private drop(s: ServerResponse): void {
@@ -145,11 +165,17 @@ export class RemoteServer {
 
   // MARK: Quién llama
 
+  /** Compara dos secretos en tiempo constante comprobando longitud en bytes UTF-8 (evita RangeError con cabeceras Latin-1). */
+  private safeEqual(a: string, b: string): boolean {
+    const ab = Buffer.from(a, 'utf8')
+    const bb = Buffer.from(b, 'utf8')
+    return ab.length === bb.length && timingSafeEqual(ab, bb)
+  }
+
   /** ¿Llega por el proceso auxiliar de Tailscale (trae su clave)? */
   private viaTailnet(req: IncomingMessage): boolean {
     const got = req.headers[PROXY_KEY_HEADER]
-    const key = this.o.proxyKey
-    return typeof got === 'string' && got.length === key.length && timingSafeEqual(Buffer.from(got), Buffer.from(key))
+    return typeof got === 'string' && this.safeEqual(got, this.o.proxyKey)
   }
 
   /** Sin la clave del proceso auxiliar solo vale una petición a este mismo ordenador (corta el «DNS rebinding»). */
@@ -229,7 +255,7 @@ export class RemoteServer {
   private async admin(req: IncomingMessage, res: ServerResponse, path: string, method: string): Promise<void> {
     const admin = this.o.admin
     const auth = req.headers.authorization ?? ''
-    const ok = !!admin && !this.viaTailnet(req) && auth.startsWith('Bearer ') && auth.length - 7 === admin.token.length && timingSafeEqual(Buffer.from(auth.slice(7)), Buffer.from(admin.token))
+    const ok = !!admin && !this.viaTailnet(req) && auth.startsWith('Bearer ') && this.safeEqual(auth.slice(7), admin.token)
     if (!ok) return this.fail(res, 404, 'not_found')
     if (path === '/admin/status' && method === 'GET') return this.json(res, 200, { ok: true, value: admin.status() })
     if (path === '/admin/link' && method === 'POST') {
@@ -266,13 +292,16 @@ export class RemoteServer {
     // los métodos acotados (ajustes, olvidar un recuerdo, elegir la IA) pasan solo con los argumentos ya comprobados
     // un propietario (Aula como servidor) pasa como la ventana, salvo lo que necesita la pantalla del servidor
     const owner = this.isOwner(device)
-    const { verdict, args } = remoteCall(method, call?.args ?? undefined, { owner })
+    const manageAI = owner || device.manageAI === true
+    const { verdict, args } = remoteCall(method, call?.args ?? undefined, { owner, manageAI })
     if (verdict === 'deny') {
       const message = this.o.host === 'server'
         ? owner ? tr('Esto no se puede hacer desde un dispositivo: hazlo en la consola del servidor.', 'This can\'t be done from a device: do it on the server\'s console.') : tr('Esto solo lo puede hacer el propietario de este servidor de Aula.', 'Only the owner of this Aula server can do this.')
         : this.o.host === 'windows'
           ? tr('Esto solo se puede hacer desde Aula en tu PC con Windows.', 'This can only be done from Aula on your Windows PC.')
-          : tr('Esto solo se puede hacer desde Aula en tu Mac.', 'This can only be done from Aula on your Mac.')
+          : this.o.host === 'linux'
+            ? tr('Esto solo se puede hacer desde Aula en tu equipo Linux.', 'This can only be done from Aula on your Linux computer.')
+            : tr('Esto solo se puede hacer desde Aula en tu Mac.', 'This can only be done from Aula on your Mac.')
       return this.json(res, 200, { ok: false, error: { message, code: 'forbidden' } })
     }
     if (verdict === 'noop') return this.json(res, 200, { ok: true, value: noopValue(method) })
@@ -334,7 +363,22 @@ export class RemoteServer {
       if (!st.isFile()) throw new Error('no es un archivo')
       size = st.size
     } catch { return this.fail(res, 404, 'not_found') }
-    const headers: Record<string, string> = { 'content-type': mimeFor(file!), 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=60' }
+    const safe = assetMimeFor(file!)
+    const headers: Record<string, string> = {
+      'content-type': safe.type,
+      'accept-ranges': 'bytes',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': ASSET_CSP,
+      'referrer-policy': 'no-referrer',
+      'cache-control': 'private, max-age=60',
+      ...(safe.attachment ? { 'content-disposition': 'attachment' } : {})
+    }
+    const streamFile = (opts?: { start: number; end: number }): void => {
+      const stream = createReadStream(file!, opts)
+      stream.on('error', () => res.destroy())
+      res.once('close', () => { if (!stream.destroyed) stream.destroy() })
+      stream.pipe(res)
+    }
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
     if (range && (range[1] || range[2])) {
       const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
@@ -342,16 +386,16 @@ export class RemoteServer {
       if (!(start <= end) || start >= size) { res.writeHead(416, { 'content-range': `bytes */${size}` }); res.end(); return }
       res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) })
       if (req.method === 'HEAD') { res.end(); return }
-      createReadStream(file!, { start, end }).on('error', () => res.destroy()).pipe(res)
+      streamFile({ start, end })
       return
     }
     res.writeHead(200, { ...headers, 'content-length': String(size) })
     if (req.method === 'HEAD') { res.end(); return }
-    createReadStream(file!).on('error', () => res.destroy()).pipe(res)
+    streamFile()
   }
 
   /** La interfaz: sus archivos tal cual; la página, con el puente delante y solo para un dispositivo emparejado. */
-  private page(req: IncomingMessage, res: ServerResponse, path: string, device: RemoteDeviceView | undefined, head: boolean): void {
+  private async page(req: IncomingMessage, res: ServerResponse, path: string, device: RemoteDeviceView | undefined, head: boolean): Promise<void> {
     const paired = !!device
     const file = resolveAppUrl('app://aula' + path, this.o.rendererRoot)
     if (!file) return this.fail(res, 404, 'not_found')
@@ -359,11 +403,12 @@ export class RemoteServer {
     if (type.startsWith('text/html')) {
       if (!paired) { res.writeHead(302, { location: '/pair', 'cache-control': 'no-store' }); res.end(); return }
       let html: string
-      try { html = readFileSync(file, 'utf8') } catch { return this.fail(res, 404, 'not_found') }
+      try { html = await readFile(file, 'utf8') } catch { return this.fail(res, 404, 'not_found') }
       // la página trae su propia política en una etiqueta <meta>; aquí vale la del servidor, y el puente va antes que la app.
       // También trae su «viewport» de escritorio: se cambia por el de un dispositivo (uno solo: las apps nativas retocan el
       // primero que encuentran, y hasta entonces mandaba el último)
-      html = html.replace(/<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*>/i, '').replace(/<meta[^>]+name=["']viewport["'][^>]*>/gi, '').replace(/<head>/i, '<head><meta name="viewport" content="' + DEVICE_VIEWPORT + '"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Aula"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">' + (this.o.host === 'server' ? '<meta name="aula-host" content="server">' : this.o.host === 'windows' ? '<meta name="aula-host" content="windows">' : '') + (this.isOwner(device) ? '<meta name="aula-device" content="owner">' : '') + '<script src="/remote-bridge.js"></script>')
+      const hostMeta = this.o.host && this.o.host !== 'mac' ? `<meta name="aula-host" content="${this.o.host}">` : ''
+      html = html.replace(/<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*>/i, '').replace(/<meta[^>]+name=["']viewport["'][^>]*>/gi, '').replace(/<head>/i, '<head><meta name="viewport" content="' + DEVICE_VIEWPORT + '"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Aula"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">' + hostMeta + (this.isOwner(device) ? '<meta name="aula-device" content="owner">' : '') + (device.manageAI === true ? '<meta name="aula-ai-admin" content="1">' : '') + '<script src="/remote-bridge.js"></script>')
       return this.send(res, 200, type, head ? '' : html, { 'content-security-policy': REMOTE_CSP, 'cache-control': 'no-store' }, head ? undefined : req)
     }
     let size: number
@@ -374,7 +419,7 @@ export class RemoteServer {
       let gz = immutable ? this.gzipCache.get(file) : undefined
       if (!gz) {
         try {
-          gz = gzipSync(readFileSync(file), { level: 6 })
+          gz = await gzipAsync(await readFile(file), { level: 6 })
         } catch {
           return this.fail(res, 404, 'not_found')
         }
@@ -386,13 +431,17 @@ export class RemoteServer {
           this.gzipCache.set(file, gz)
         }
       }
+      if (res.writableEnded || res.destroyed) return
       res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip', vary: 'accept-encoding', 'content-length': String(gz.length), 'x-content-type-options': 'nosniff', 'cache-control': cacheControl })
       res.end(head ? undefined : gz)
       return
     }
     res.writeHead(200, { 'content-type': type, 'content-length': String(size), 'x-content-type-options': 'nosniff', 'cache-control': cacheControl })
     if (head) { res.end(); return }
-    createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    const stream = createReadStream(file)
+    stream.on('error', () => res.destroy())
+    res.once('close', () => { if (!stream.destroyed) stream.destroy() })
+    stream.pipe(res)
   }
 
   // MARK: Utilidades
@@ -420,25 +469,26 @@ export class RemoteServer {
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null') as unknown } catch { this.fail(res, 400, 'invalid_args'); return undefined }
   }
 
-  private send(res: ServerResponse, status: number, type: string, body: string, headers: Record<string, string> = {}, req?: IncomingMessage): void {
+  private async send(res: ServerResponse, status: number, type: string, body: string, headers: Record<string, string> = {}, req?: IncomingMessage): Promise<void> {
     let data: Buffer = Buffer.from(body, 'utf8')
     const extra: Record<string, string> = { ...headers }
     if (data.length >= 1024 && this.acceptsGzip(req) && this.compressible(type)) {
-      data = gzipSync(data, { level: 6 })
+      data = await gzipAsync(data, { level: 6 })
       extra['content-encoding'] = 'gzip'
       extra['vary'] = 'accept-encoding'
     }
+    if (res.writableEnded || res.destroyed) return
     res.writeHead(status, { 'content-type': type, 'content-length': String(data.length), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...extra })
     res.end(data)
   }
 
-  private json(res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}): void {
-    this.send(res, status, 'application/json; charset=utf-8', JSON.stringify(value), { 'cache-control': 'no-store', ...headers })
+  private json(res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}): Promise<void> {
+    return this.send(res, status, 'application/json; charset=utf-8', JSON.stringify(value), { 'cache-control': 'no-store', ...headers })
   }
 
   private fail(res: ServerResponse, status: number, code: string): void {
     if (res.headersSent) { res.end(); return }
-    this.json(res, status, { ok: false, error: { message: code, code } })
+    void this.json(res, status, { ok: false, error: { message: code, code } })
   }
 }
 

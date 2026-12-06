@@ -56,7 +56,8 @@ export interface DestinationGuard {
 export function createDestinationGuard(opts: DestinationGuardOptions): DestinationGuard {
   const ttl = opts.ttlMs ?? 60_000
   const now = opts.now ?? Date.now
-  const cache = new Map<string, { reason: string | null; at: number }>()
+  // Solo se cachean bloqueos: cachear destinos permitidos durante 60 s abriría una ventana de DNS rebinding (TTL=0).
+  const blocked = new Map<string, { reason: string; at: number }>()
   const signInCache = new Map<string, { reason: string | null; at: number }>()
   return {
     async check(url, allowPrivate) {
@@ -70,13 +71,16 @@ export function createDestinationGuard(opts: DestinationGuardOptions): Destinati
       if (!/^(https?|wss?):$/.test(u.protocol)) return null
       if (allowPrivate) return null
       const host = u.hostname.toLowerCase()
-      const hit = cache.get(host)
+      const hit = blocked.get(host)
       if (hit && now() - hit.at < ttl) return hit.reason
       const v = await verdictForHost(host, opts.resolver)
-      const reason = v.allowed ? null : v.reason
-      if (cache.size > 2000) cache.clear()
-      cache.set(host, { reason, at: now() })
-      return reason
+      if (v.allowed) {
+        blocked.delete(host)
+        return null
+      }
+      if (blocked.size > 2000) blocked.clear()
+      blocked.set(host, { reason: v.reason, at: now() })
+      return v.reason
     },
     async checkSignIn(url, allowPrivate) {
       let u: URL

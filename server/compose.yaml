@@ -7,7 +7,9 @@ services:
   aula:
     image: ghcr.io/luumlabs/aula-server:latest
     container_name: aula
+    hostname: aula
     restart: unless-stopped
+    stop_grace_period: 20s
     # Chromium usa la memoria compartida para pintar (leer PDF, el navegador de las plataformas)
     shm_size: 1gb
     volumes:

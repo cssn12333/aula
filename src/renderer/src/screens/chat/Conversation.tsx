@@ -2,7 +2,7 @@
 // «pensando» aparece en cuanto envías), lo que espera en cola y el desplazamiento que sigue a lo que llega sin pelear contigo
 // (si subes a leer, te deja y aparece «Ir al final», en la esquina de arriba a la derecha de la caja de escribir: no en medio
 // de lo que estás leyendo).
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'motion/react'
 import { Icon, cx, spring } from '@renderer/design'
@@ -44,6 +44,13 @@ export function Conversation({ conv, language, onCancelQueued, empty, className,
     if (sent || queued.length > before.queued) toBottom(true, sent)
   }, [lastUser, queued.length, toBottom])
 
+  const threadId = thread?.id
+  const retryableId = conv.retryableId
+  const retryFn = conv.retry
+  const handleRetry = useCallback(() => {
+    if (threadId && retryableId) void retryFn(threadId, retryableId)
+  }, [threadId, retryableId, retryFn])
+
   return (
     <div className={cx('relative flex min-h-0 flex-1 flex-col', className)}>
       <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" style={{ overflowAnchor: 'none' }}>
@@ -57,8 +64,15 @@ export function Conversation({ conv, language, onCancelQueued, empty, className,
               <motion.div key={thread?.id ?? 'thread'} className={cx('flex flex-col', gapClassName)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
                 {messages.map((m) =>
                   m.id !== liveId && isBlankReply(m) ? null : (
-                    <Message key={m.id} m={m} threadId={thread!.id} streaming={m.id === liveId} label={busy.label} language={language}
-                      onRetry={m.id === conv.retryableId ? () => void conv.retry(thread!.id, m.id) : undefined} />
+                    <Message
+                      key={m.id}
+                      m={m}
+                      threadId={thread!.id}
+                      streaming={m.id === liveId}
+                      label={m.id === liveId ? busy.label : undefined}
+                      language={language}
+                      onRetry={m.id === retryableId ? handleRetry : undefined}
+                    />
                   )
                 )}
                 <AnimatePresence initial={false}>

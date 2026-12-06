@@ -1,40 +1,14 @@
 // Herramientas fijadas: ventanitas de cristal que flotan encima de cualquier pantalla y se arrastran.
 import { Suspense, type MouseEvent } from 'react'
-import { create } from 'zustand'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { GripHorizontal, Maximize2, Pin, PinOff, X } from 'lucide-react'
 import { Button, IconButton, Spinner, spring } from '@renderer/design'
 import { toolById } from './registry'
+import { usePinnedTools } from './pinnedStore'
 import { navigate } from '@renderer/app/router'
 
-interface PinnedState {
-  pinned: string[]
-  pin: (id: string) => void
-  unpin: (id: string) => void
-}
-
-const load = (): string[] => {
-  try {
-    return JSON.parse(localStorage.getItem('aula.tools.pinned') ?? '[]') as string[]
-  } catch {
-    return []
-  }
-}
-
-export const usePinnedTools = create<PinnedState>((set, get) => ({
-  pinned: load(),
-  pin: (id) => {
-    const next = [...get().pinned.filter((x) => x !== id), id].slice(-3)
-    localStorage.setItem('aula.tools.pinned', JSON.stringify(next))
-    set({ pinned: next })
-  },
-  unpin: (id) => {
-    const next = get().pinned.filter((x) => x !== id)
-    localStorage.setItem('aula.tools.pinned', JSON.stringify(next))
-    set({ pinned: next })
-  }
-}))
+export { usePinnedTools } from './pinnedStore'
 
 /** Fijar o quitar una herramienta flotante: el mismo botón en la cabecera de la herramienta (`button`) y en su baldosa (`icon`). */
 export function PinToolButton({ id, look = 'button', onPinned }: { id: string; look?: 'button' | 'icon'; onPinned?: () => void }) {

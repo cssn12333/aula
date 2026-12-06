@@ -8,6 +8,8 @@ import { emit, installRpc, setTrustedPage } from './electron/rpc'
 import { createMainWindow, getMainWindow, isAppURL } from './electron/window'
 import { guardHiddenWindows, reveal, windowsAlwaysHidden } from './electron/visibility'
 import { registerAllHandlers } from './electron/handlers'
+import { remoteInitPromise } from './electron/handlers/remote'
+import { installShutdownCoordinator } from './electron/shutdown'
 import { setDataRoot, paths } from './services/paths'
 import { setPackaged } from './services/runtime'
 import { log } from './services/log'
@@ -109,8 +111,16 @@ function restrictAppPermissions(): void {
 }
 
 if (!primaryInstance) {
-  app.quit()
+  if (serverMode) {
+    const msg = `Otra instancia de Aula ya usa ${dataRoot} (o quedó un SingletonLock obsoleto).`
+    log.error('[servidor]', msg)
+    try { process.stderr.write(`Aula · ${msg}\n`) } catch { /* sin stderr */ }
+    app.exit(1)
+  } else {
+    app.quit()
+  }
 } else {
+  installShutdownCoordinator()
   app.on('second-instance', () => { reveal(getMainWindow()) })
   // con AULA_HIDDEN ninguna ventana sale a la pantalla: ni a pantalla completa ni porque algo la enseñe
   guardHiddenWindows(app)
@@ -122,8 +132,10 @@ if (!primaryInstance) {
     if (serverMode) for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => app.quit())
     // si el llavero no deja leer secrets.enc, el almacén se bloquea (sin perder nada) y la interfaz lo avisa
     setSecretStore(new SafeStorageSecretStore((status) => emit('secrets.changed', status)))
-    // con un proxy del sistema (redes de centros), las peticiones del proceso principal lo usan
-    await useSystemProxy().catch((e) => log.warn('[red] proxy', e))
+    // con un proxy del sistema (redes de centros), las peticiones del proceso principal lo usan; sin bloquear la ventana si tarda
+    const proxyPromise = useSystemProxy().catch((e) => log.warn('[red] proxy', e))
+    if (serverMode) await proxyPromise
+    else await Promise.race([proxyPromise, new Promise<void>((r) => setTimeout(r, 300))])
     loadSettings()
     // un solo idioma para todo lo que genera el proceso principal (tr(), motor, listas, documentos…), fijado ANTES de
     // registrar los handlers: el de la interfaz de Aula
@@ -137,24 +149,39 @@ if (!primaryInstance) {
     registerAllHandlers()
     // capturas y desarrollo: seis semanas de estudio simuladas con el motor real
     if (!app.isPackaged && process.env.AULA_SEED === 'demo') await import('./dev/seed').then((m) => { m.seedDemoProgress(); m.seedDemoCalendar() }).catch((e) => log.warn('[seed]', e))
-    if (!serverMode) installMenu()
-    installRasterizer()
-    installIngestWorker()
-    startBackground()
     // si la interfaz se cae, la ventana se recarga sola en vez de quedarse en blanco
     installRecovery()
     // la interfaz ya no va por file://: sus preferencias de localStorage pasan una vez a app://aula
     await migrateFileStorage(paths.browserData())
-    // como servidor no hay ventana: el acceso a distancia ya se encendió al registrar los manejadores (remote.init)
-    if (serverMode) return
+    // como servidor no hay ventana: esperamos a que el servidor remoto quede levantado (si falla, salir con error)
+    if (serverMode) {
+      installRasterizer()
+      installIngestWorker()
+      startBackground()
+      await remoteInitPromise()
+      return
+    }
     createMainWindow()
+    // menú, workers secundarios y tareas de fondo arrancan justo tras empezar a cargar la ventana
+    setImmediate(() => {
+      installMenu()
+      installRasterizer()
+      installIngestWorker()
+      startBackground()
+    })
     // macOS emite `activate` al lanzar la app y al pulsar su icono del Dock: con AULA_HIDDEN no enseña nada
     app.on('activate', () => {
       if (windowsAlwaysHidden()) return
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
       else reveal(getMainWindow(), { focus: false })
     })
-  }).catch((err) => log.error('Arranque', err))
+  }).catch((err) => {
+    log.error('Arranque', err)
+    if (serverMode) {
+      try { process.stderr.write(`Aula · error al arrancar el servidor: ${err instanceof Error ? err.message : String(err)}\n`) } catch { /* sin stderr */ }
+      app.exit(1)
+    }
+  })
 
   app.on('window-all-closed', () => {
     // como servidor sigue en marcha aunque se cierren sus ventanas escondidas (las de leer PDF, el navegador de plataformas…)

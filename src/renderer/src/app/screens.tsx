@@ -3,6 +3,7 @@
 import { use, type ComponentType } from 'react'
 import type { Route, RouteName } from './router'
 import { api } from '@renderer/lib/api'
+import i18n, { loadNamespaces } from '@renderer/i18n'
 import { prefetchCoursePack } from '@renderer/screens/course/data'
 
 export interface ScreenEntry {
@@ -13,45 +14,63 @@ export interface ScreenEntry {
   loaded: () => boolean
 }
 
-function screen(factory: () => Promise<{ default: ComponentType }>): ScreenEntry {
+function screen(factory: () => Promise<{ default: ComponentType }>, namespaces: readonly string[] = []): ScreenEntry {
   let mod: ComponentType | null = null
-  let pending: Promise<void> | null = null
-  const preload = (): Promise<void> =>
-    (pending ??= factory().then(
+  let modPending: Promise<ComponentType> | null = null
+  let nsPending: Promise<void> | null = null
+  let nsPendingLang: string | null = null
+  const ensureMod = (): Promise<ComponentType> =>
+    (modPending ??= factory().then(
       (m) => {
         mod = m.default
+        return m.default
       },
       (err: unknown) => {
-        pending = null
+        modPending = null
         throw err
       }
     ))
+  const nsReady = () => namespaces.every((ns) => i18n.hasLoadedNamespace(ns))
+  const ensureNs = (): Promise<void> => {
+    if (!namespaces.length || nsReady()) return Promise.resolve()
+    if (nsPending && nsPendingLang === i18n.language) return nsPending
+    nsPendingLang = i18n.language
+    const p = loadNamespaces(namespaces)
+      .catch(() => undefined)
+      .finally(() => {
+        if (nsPending === p) nsPending = null
+      })
+    nsPending = p
+    return p
+  }
+  const preload = (): Promise<void> => Promise.all([mod ? Promise.resolve(mod) : ensureMod(), ensureNs()]).then(() => undefined)
   function Screen() {
     // ya cargada: se pinta en el acto, sin pasar por Suspense (sin destello del indicador)
-    if (!mod) use(preload())
+    if (!mod) use(ensureMod())
+    if (namespaces.length && !nsReady()) use(ensureNs())
     const M = mod!
     return <M />
   }
-  return { Component: Screen, preload, loaded: () => mod !== null }
+  return { Component: Screen, preload, loaded: () => mod !== null && nsReady() }
 }
 
 export const SCREENS: Record<RouteName, ScreenEntry> = {
-  home: screen(() => import('../screens/home')),
-  courses: screen(() => import('../screens/courses')),
-  course: screen(() => import('../screens/course')),
-  study: screen(() => import('../screens/study')),
-  calendar: screen(() => import('../screens/calendar')),
-  chat: screen(() => import('../screens/chat')),
-  create: screen(() => import('../screens/create')),
-  tools: screen(() => import('../screens/tools')),
-  settings: screen(() => import('../screens/settings')),
-  documents: screen(() => import('../screens/documents')),
-  inbox: screen(() => import('../screens/inbox')),
-  stats: screen(() => import('../screens/stats')),
-  run: screen(() => import('../screens/run')),
-  gallery: screen(() => import('../screens/gallery')),
-  'blocks-preview': screen(() => import('../blocks/preview/BlocksPreview')),
-  'visual-preview': screen(() => import('../blocks/visual/preview/VisualPreview').then((m) => ({ default: () => <m.VisualPreview /> })))
+  home: screen(() => import('../screens/home'), ['home', 'course', 'calendar']),
+  courses: screen(() => import('../screens/courses'), ['home', 'course', 'create']),
+  course: screen(() => import('../screens/course'), ['course', 'study', 'documents', 'blocks', 'visual', 'run']),
+  study: screen(() => import('../screens/study'), ['study', 'blocks', 'visual', 'chat', 'course', 'tools']),
+  calendar: screen(() => import('../screens/calendar'), ['calendar', 'course']),
+  chat: screen(() => import('../screens/chat'), ['chat', 'blocks', 'visual', 'study', 'course']),
+  create: screen(() => import('../screens/create'), ['create', 'course', 'settings']),
+  tools: screen(() => import('../screens/tools'), ['tools']),
+  settings: screen(() => import('../screens/settings'), ['settings', 'inbox', 'updates']),
+  documents: screen(() => import('../screens/documents'), ['documents', 'course', 'blocks', 'visual']),
+  inbox: screen(() => import('../screens/inbox'), ['inbox', 'course', 'calendar', 'settings']),
+  stats: screen(() => import('../screens/stats'), ['stats', 'course']),
+  run: screen(() => import('../screens/run'), ['run', 'course']),
+  gallery: screen(() => import('../screens/gallery'), ['blocks', 'visual', 'course']),
+  'blocks-preview': screen(() => import('../blocks/preview/BlocksPreview'), ['blocks', 'visual']),
+  'visual-preview': screen(() => import('../blocks/visual/preview/VisualPreview').then((m) => ({ default: () => <m.VisualPreview /> })), ['visual'])
 }
 
 /** Lo que una pantalla necesita para pintarse con contenido (no solo su código), con un tope: si tarda, se abre igual. */
@@ -73,8 +92,8 @@ export function prepareScreen(r: Route): Promise<void> | null {
 }
 
 const IDLE_ORDER_LOCAL: RouteName[] = ['home', 'courses', 'course', 'chat', 'calendar', 'study', 'create', 'inbox', 'stats', 'documents', 'settings', 'tools', 'run']
-// Desde un dispositivo (túnel Tailscale) solo precargamos las 4 pestañas principales para no saturar la red al abrir.
-const IDLE_ORDER_REMOTE: RouteName[] = ['home', 'chat', 'courses', 'calendar']
+// Desde un dispositivo (túnel Tailscale) precargamos solo las pantallas ligeras de entrada para no saturar la red al abrir.
+const IDLE_ORDER_REMOTE: RouteName[] = ['home', 'courses', 'calendar']
 
 /** Tras el primer pintado, en reposo, trae el código de las pantallas una a una (la primera visita ya no espera a la red). */
 export function preloadScreensWhenIdle(): () => void {

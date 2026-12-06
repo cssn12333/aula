@@ -72,9 +72,9 @@ export function toHomeEvent(e: CalendarEvent): HomeEvent {
 async function calendarEvents(from: Date, to: Date): Promise<HomeEvent[]> {
   if (eventsSource) return eventsSource(from, to)
   try {
-    // el calendario es opcional: si su servicio no está o falla, Inicio sale sin eventos
+    // el calendario es opcional: usa la copia inmediata sin esperar red (refresca plataformas en segundo plano)
     const cal = await import('../calendar')
-    const snap = await cal.calendarService().events(from, to)
+    const snap = cal.calendarService().eventsCached(from, to)
     return snap.events.map(toHomeEvent)
   } catch (err) {
     log.warn('Inicio sin calendario', err)
@@ -83,12 +83,9 @@ async function calendarEvents(from: Date, to: Date): Promise<HomeEvent[]> {
 }
 
 async function aiReady(): Promise<boolean> {
+  // La interfaz no lee `summary.aiReady` (el indicador de IA vive en Ajustes/Chat): evitar el sondeo bloqueante de 2,5 s al arrancar.
   if (aiReadySource) return aiReadySource()
-  try {
-    const ai = await import('../ai')
-    const status = await Promise.race([ai.aiStatus(), new Promise<null>((r) => setTimeout(() => r(null), 2500))])
-    return status?.ready ?? false
-  } catch { return false }
+  return true
 }
 
 // MARK: Vistas

@@ -8,12 +8,14 @@ import { existsSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import type { CLIAgentKind } from '@shared/agents'
 import { tr } from '@shared/ai/i18n'
+import { reasoningCaps } from '@shared/ai/reasoning'
 import type { AIProviderConfig, AIProviderKind } from '@shared/settings/ai'
-import type { ChatMessage, ChatRequest, ChatResponse, ImagePart as AIImagePart } from '@shared/ai/types'
+import type { ChatMessage, ChatRequest, ChatResponse, ImagePart as AIImagePart, ModelInfo } from '@shared/ai/types'
 import { AIError } from '../ai/errors'
 import type { AgentTaskSpec, AgentTool, ChatModel, CompleteOptions, ModelCapabilities } from '../ai/model'
 import { paths } from '../paths'
 import { AntigravityRunner, type AntigravityOptions } from './antigravity'
+import { cliModelCatalog } from './catalogs'
 import { ClaudeCodeRunner, type ClaudeCodeOptions } from './claude'
 import { CodexRunner, type CodexOptions } from './codex'
 import { codexMaxContextForModel, codexStoreArguments } from './codex-account'
@@ -367,14 +369,40 @@ export async function probeCLIProvider(config: AIProviderConfig): Promise<CLIAva
   return status.installed && status.loggedIn !== false ? { available: true } : { available: false, reason: status.detail }
 }
 
-/** Forma de `registerProviderFactory` de la capa de IA (con la comprobación de disponibilidad opcional). */
+export async function listCLIProviderModels(config: AIProviderConfig): Promise<ModelInfo[]> {
+  const kind = cliKindForProvider(config.kind)
+  if (!kind) return []
+  const home = kind === 'codex' ? codexHomeForUse() : undefined
+  const rows = await cliModelCatalog(kind, config.executable, home)
+  return rows.map((m): ModelInfo => {
+    const info: ModelInfo = { id: m.id, isFree: m.isFree === true }
+    if (m.displayName && m.displayName !== m.id) info.displayName = m.displayName
+    if (m.contextLength) info.contextLength = m.contextLength
+    if (m.supportsTools !== undefined) info.supportsTools = m.supportsTools
+    if (m.supportsVision !== undefined) info.supportsVision = m.supportsVision
+    if (m.reasoningEfforts !== undefined) {
+      info.reasoningCapabilities = reasoningCaps(m.reasoningEfforts, m.defaultEffort)
+    } else if (kind === 'claude') {
+      info.reasoningCapabilities = reasoningCaps(['low', 'medium', 'high', 'xhigh', 'max'])
+    }
+    return info
+  })
+}
+
+/** Forma de `registerProviderFactory` de la capa de IA (con la comprobación de disponibilidad y catálogo opcionales). */
 export type CLIProviderRegistrar = (
   kind: AIProviderKind,
   factory: (config: AIProviderConfig) => ChatModel,
-  options?: { probe?: (config: AIProviderConfig) => Promise<CLIAvailability>; probeTTLms?: number }
+  options?: {
+    probe?: (config: AIProviderConfig) => Promise<CLIAvailability>
+    listModels?: (config: AIProviderConfig) => Promise<ModelInfo[]>
+    probeTTLms?: number
+  }
 ) => unknown
 
 /** Registra los agentes CLI en el registro de la capa de IA: `registerCLIProviders(registerProviderFactory)`. */
 export function registerCLIProviders(register: CLIProviderRegistrar): void {
-  for (const [kind, factory] of Object.entries(cliProviderFactories)) register(kind as AIProviderKind, factory, { probe: probeCLIProvider, probeTTLms: 60_000 })
+  for (const [kind, factory] of Object.entries(cliProviderFactories)) {
+    register(kind as AIProviderKind, factory, { probe: probeCLIProvider, listModels: listCLIProviderModels, probeTTLms: 60_000 })
+  }
 }

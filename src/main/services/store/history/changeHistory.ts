@@ -25,7 +25,7 @@ import {
   CHANGE_ACTOR_KINDS, CHANGE_DOMAINS, type ChangeActor, type ChangeActorKind, type ChangeDomain, type ChangeGroup, type ChangeLine, type FileChange,
   type UndoOptions, type UndoPlan, type UndoPlanFile, type UndoResult
 } from '@shared/schema/history'
-import { writeFileAtomic } from '../../fs'
+import { backupPath, writeFileAtomic } from '../../fs'
 import { log } from '../../log'
 import { lockDirFor, withFileLock, withFileLocks } from '../lock'
 import { actorKindTitle, ChangeContext } from './context'
@@ -585,7 +585,12 @@ export class ChangeHistory {
     const contents: Array<[Buffer | null, Buffer | null]> = []
     for (const t of targets) {
       const current = readOrNull(this.absolute(t.path))
-      entries.push(prune({ path: t.path, previous: ChangeHistory.blobHash(current), next: ChangeHistory.blobHash(t.result), lock: t.lock }))
+      const prevHash = ChangeHistory.blobHash(current)
+      const nextHash = ChangeHistory.blobHash(t.result)
+      if (prevHash === TOO_BIG || nextHash === TOO_BIG) {
+        throw new HistoryError('cannot_undo', tr(`«${t.path}» es demasiado grande para deshacerlo con seguridad.`, `“${t.path}” is too large to undo safely.`))
+      }
+      entries.push(prune({ path: t.path, previous: prevHash, next: nextHash, lock: t.lock }))
       contents.push([current, t.result])
     }
     mkdirSync(this.directory, { recursive: true, mode: 0o700 })
@@ -642,8 +647,12 @@ export class ChangeHistory {
       })
       return
     }
-    if (data) writeFileAtomic(file, data)
-    else rmSync(file, { force: true })
+    if (data) writeFileAtomic(file, data, { backup: true })
+    else {
+      rmSync(file, { force: true })
+      // Quitar también el .bak para que readWithBackup no resucite el archivo borrado
+      rmSync(backupPath(file), { force: true })
+    }
   }
 
   /** Si la app se cerró a mitad de un deshacer: si llegó a apuntarse, se da por hecho; si no, se vuelve atrás lo escrito. */
@@ -671,6 +680,10 @@ export class ChangeHistory {
       withFileLocks(locks, () => {
         for (const e of j.entries) {
           if (typeof e.path !== 'string' || typeof e.previous !== 'string' || typeof e.next !== 'string') continue
+          if (e.previous === TOO_BIG) {
+            log.warn(`Historial: se omitió la recuperación de «${e.path}» porque superaba el límite de copia`)
+            continue
+          }
           const now = hashOf(readOrNull(this.absolute(e.path)))
           if (now !== e.next || now === e.previous) continue
           this.put(this.load(e.previous), e.path, now)

@@ -239,6 +239,10 @@ function post(url: string, token: string, path: string, body: unknown, timeoutMs
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
     })
+    if (signal?.aborted) {
+      onAbort()
+      return
+    }
     req.end(data)
   })
 }

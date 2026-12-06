@@ -228,4 +228,19 @@ describe('sondeo sin sesión', () => {
     expect((await probePlatform('new.edmodo.com', fakeHttp().fetch)).notice).toContain('Edmodo')
     expect((await probePlatform('a b', fakeHttp().fetch)).error).toBeTruthy()
   })
+
+  it('bloquea sondeos a metadatos de nube y redirecciones a redes locales/privadas (SSRF)', async () => {
+    const hMeta = fakeHttp({ 'http://169.254.169.254/': html('http://169.254.169.254/', '<title>meta</title>') })
+    const rMeta = await probePlatform('http://169.254.169.254/', hMeta.fetch)
+    expect(rMeta.error).toBeTruthy()
+    expect(hMeta.calls).toHaveLength(0)
+
+    const hRedir = fakeHttp({
+      'https://public.uni.edu/': redirectTo('https://public.uni.edu/', 'http://127.0.0.1:11434/api/tags'),
+      'http://127.0.0.1:11434/api/tags': html('http://127.0.0.1:11434/api/tags', '<title>ollama</title>')
+    })
+    const rRedir = await probePlatform('https://public.uni.edu/', hRedir.fetch)
+    expect(rRedir.error).toBeTruthy()
+    expect(hRedir.calls).toHaveLength(1)
+  })
 })

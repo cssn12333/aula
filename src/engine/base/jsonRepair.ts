@@ -53,11 +53,11 @@ export const AMBIGUOUS_AFTER_NEWLINE: ReadonlySet<string> = new Set(['ne', 'ni',
  *  - está dentro de una fórmula en línea `$…$` abierta en la misma línea;
  *  - la misma cadena trae otros comandos con una sola barra sin dudas y delante va un espacio o un operador.
  */
-export function ambiguousIsCommand(prev: string | undefined, next: string | undefined, inInlineMath: boolean, mangledElsewhere: boolean): boolean {
-  if (next !== undefined && '{}$\\'.includes(next)) return true
-  if (prev !== undefined && '{_^'.includes(prev)) return true
+export function ambiguousIsCommand(prev: string | null | undefined, next: string | null | undefined, inInlineMath: boolean, mangledElsewhere: boolean): boolean {
+  if (next !== undefined && next !== null && '{}$\\'.includes(next)) return true
+  if (prev !== undefined && prev !== null && '{_^'.includes(prev)) return true
   if (inInlineMath) return true
-  if (mangledElsewhere && prev !== undefined && ' =+-*/(,&|<>'.includes(prev)) return true
+  if (mangledElsewhere && prev !== undefined && prev !== null && ' =+-*/(,&|<>'.includes(prev)) return true
   return false
 }
 

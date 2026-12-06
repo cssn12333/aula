@@ -74,7 +74,8 @@ export interface UserFileGrantsOptions {
 }
 
 export class UserFileGrants {
-  private readonly granted = new Set<string>()
+  /** Rutas permitidas por ámbito: `'local'` para la ventana de escritorio, o `deviceId` para cada dispositivo remoto. */
+  private readonly granted = new Map<string, Set<string>>()
 
   constructor(private readonly opts: UserFileGrantsOptions = {}) {}
 
@@ -83,34 +84,50 @@ export class UserFileGrants {
     try { return dataRoot() } catch { return null }
   }
 
+  private bucket(scope = 'local', create = false): Set<string> | undefined {
+    let set = this.granted.get(scope)
+    if (!set && create) {
+      set = new Set<string>()
+      this.granted.set(scope, set)
+    }
+    return set
+  }
+
   /** Apunta una ruta que salió de un archivo soltado o elegido. false si no es absoluta, no existe o es de las prohibidas. */
-  grant(path: unknown): boolean {
+  grant(path: unknown, scope = 'local'): boolean {
     if (typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0') || !isAbsolute(path)) return false
     try { statSync(path) } catch { return false }
     if (forbiddenUserPath(path, this.root())) return false
     const key = norm(resolve(path))
-    this.granted.delete(key)
-    this.granted.add(key)
+    const set = this.bucket(scope, true)!
+    set.delete(key)
+    set.add(key)
     const max = this.opts.max ?? 2000
-    while (this.granted.size > max) this.granted.delete(this.granted.values().next().value as string)
+    while (set.size > max) set.delete(set.values().next().value as string)
     return true
   }
 
-  /** ¿La dio el estudiante (y sigue sin ser de las prohibidas)? */
-  allows(path: string): boolean {
-    if (!path || !isAbsolute(path) || !this.granted.has(norm(resolve(path)))) return false
+  /** ¿La dio el estudiante en este ámbito (y sigue sin ser de las prohibidas)? */
+  allows(path: string, scope = 'local'): boolean {
+    const set = this.bucket(scope)
+    if (!set || !path || !isAbsolute(path) || !set.has(norm(resolve(path)))) return false
     return forbiddenUserPath(path, this.root()) === null
   }
 
-  /** Las rutas tal cual si todas las dio el estudiante; si no, `file_not_allowed` (con el nombre del archivo). */
-  check(paths: string[]): string[] {
+  /** Las rutas tal cual si todas las dio el estudiante en este ámbito; si no, `file_not_allowed` (con el nombre del archivo). */
+  check(paths: string[], scope = 'local'): string[] {
     for (const p of paths) {
-      if (!this.allows(p)) {
+      if (!this.allows(p, scope)) {
         const name = p.split(/[\\/]/).pop() || p
         throw new AulaError('file_not_allowed', tr(`Aula no puede abrir «${name}»: solo los archivos que sueltes en la ventana o elijas tú (y nunca los internos de Aula ni los del sistema).`, `Aula can’t open “${name}”: only files you drop on the window or choose yourself (never Aula’s internal files or system files).`))
       }
     }
     return paths
+  }
+
+  /** Olvida las rutas concedidas a un dispositivo retirado. */
+  revokeScope(scope: string): void {
+    this.granted.delete(scope)
   }
 
   /** Para las pruebas. */

@@ -263,13 +263,15 @@ type forwarder struct {
 	port   int
 	secret string
 	srv    *http.Server
+	tr     *http.Transport
 }
 
 type client struct {
-	ts   *tsnet.Server
-	lc   *local.Client
-	em   *emitter
-	logf func(string, ...any)
+	ts    *tsnet.Server
+	lc    *local.Client
+	em    *emitter
+	logf  func(string, ...any)
+	cache *assetCache
 
 	mu       sync.Mutex
 	addrs    map[string]netip.Addr
@@ -279,9 +281,10 @@ type client struct {
 	kicked   bool
 	loginAt  time.Time
 	hostname string
+	running  bool
 }
 
-func (c *client) proxyFor(host string) http.Handler {
+func (c *client) proxyFor(host string) (http.Handler, *http.Transport) {
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			c.mu.Lock()
@@ -290,13 +293,17 @@ func (c *client) proxyFor(host string) http.Handler {
 			if !ok {
 				return nil, fmt.Errorf("%s is not on the tailnet", host)
 			}
-			return c.ts.Dial(ctx, "tcp", netip.AddrPortFrom(addr, 80).String())
+			dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return c.ts.Dial(dctx, "tcp", netip.AddrPortFrom(addr, 80).String())
 		},
-		MaxIdleConns:          20,
-		IdleConnTimeout:       90 * time.Second,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   20,
+		MaxConnsPerHost:       64,
+		IdleConnTimeout:       45 * time.Second,
 		ResponseHeaderTimeout: 0, // /events never ends
 	}
-	return &httputil.ReverseProxy{
+	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = host
@@ -306,9 +313,26 @@ func (c *client) proxyFor(host string) http.Handler {
 		Transport:     transport,
 		FlushInterval: -1, // events stream line by line
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, context.Canceled) {
+				return
+			}
 			c.logf("proxy %s: %v", r.URL.Path, err)
 			http.Error(w, "Aula is not answering", http.StatusBadGateway)
 		},
+	}
+	return c.cache.wrap(host, rp), transport
+}
+
+func (c *client) closeForwarder() {
+	c.mu.Lock()
+	old := c.fwd
+	c.fwd = nil
+	c.mu.Unlock()
+	if old != nil {
+		old.srv.Close()
+		if old.tr != nil {
+			old.tr.CloseIdleConnections()
+		}
 	}
 }
 
@@ -320,22 +344,17 @@ func (c *client) connect(name string) {
 		c.em.emit(Event{Type: "error", Message: "not an Aula: " + name})
 		return
 	}
-	c.mu.Lock()
-	old := c.fwd
-	c.fwd = nil
-	c.mu.Unlock()
-	if old != nil {
-		old.srv.Close()
-	}
+	c.closeForwarder()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		c.em.emit(Event{Type: "error", Message: "loopback: " + err.Error()})
 		return
 	}
 	secret := NewGate()
-	f := &forwarder{host: host, port: ln.Addr().(*net.TCPAddr).Port, secret: secret}
+	handler, tr := c.proxyFor(host)
+	f := &forwarder{host: host, port: ln.Addr().(*net.TCPAddr).Port, secret: secret, tr: tr}
 	f.srv = &http.Server{
-		Handler:           GateHandler(secret, c.proxyFor(host)),
+		Handler:           GateHandler(secret, handler),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          log.New(os.Stderr, "aula-tsnet-client: http: ", log.LstdFlags),
@@ -358,12 +377,16 @@ func (c *client) refresh(ctx context.Context, force bool) {
 		}
 		return
 	}
+	var toEmit *Event
+	needKickLogin := false
+
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	switch st.BackendState {
 	case ipn.Running.String():
+		c.running = true
 		c.loginAt, c.kicked, c.lastURL = time.Time{}, false, ""
 		if len(st.TailscaleIPs) == 0 {
+			c.mu.Unlock()
 			return
 		}
 		peers := make([]*ipnstate.PeerStatus, 0, len(st.Peer))
@@ -385,29 +408,39 @@ func (c *client) refresh(ctx context.Context, force bool) {
 		key := "running|" + hostname + "|" + user + "|" + string(b)
 		if force || key != c.lastKey {
 			c.lastKey = key
-			c.em.emit(Event{Type: "running", Hostname: hostname, User: user, Aulas: aulas})
+			toEmit = &Event{Type: "running", Hostname: hostname, User: user, Aulas: aulas}
 		}
 	case ipn.NeedsLogin.String():
+		c.running = false
 		c.lastKey = ""
 		if st.AuthURL != "" {
 			if force || st.AuthURL != c.lastURL {
 				c.lastURL = st.AuthURL
-				c.em.emit(Event{Type: "needs_login", AuthURL: st.AuthURL})
+				toEmit = &Event{Type: "needs_login", AuthURL: st.AuthURL}
 			}
-			return
-		}
-		if c.loginAt.IsZero() {
+		} else if c.loginAt.IsZero() {
 			c.loginAt = time.Now()
 		} else if !c.kicked && time.Since(c.loginAt) > 4*time.Second {
 			c.kicked = true
-			if err := c.lc.StartLoginInteractive(cctx); err != nil {
-				c.logf("StartLoginInteractive: %v", err)
-			}
+			needKickLogin = true
 		}
 	case ipn.NeedsMachineAuth.String():
+		c.running = false
 		if force || c.lastKey != "machine_auth" {
 			c.lastKey = "machine_auth"
-			c.em.emit(Event{Type: "needs_machine_auth"})
+			toEmit = &Event{Type: "needs_machine_auth"}
+		}
+	default:
+		c.running = false
+	}
+	c.mu.Unlock()
+
+	if toEmit != nil {
+		c.em.emit(*toEmit)
+	}
+	if needKickLogin {
+		if err := c.lc.StartLoginInteractive(cctx); err != nil {
+			c.logf("StartLoginInteractive: %v", err)
 		}
 	}
 }
@@ -424,14 +457,21 @@ func (c *client) commands(ctx context.Context, r *bufio.Reader, done func()) {
 				case "refresh":
 					c.refresh(ctx, true)
 				case "logout":
+					c.closeForwarder()
+					c.mu.Lock()
+					c.addrs = map[string]netip.Addr{}
+					c.lastKey, c.lastURL = "", ""
+					c.running = false
+					c.kicked = false
+					c.loginAt = time.Time{}
+					c.mu.Unlock()
 					lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 					if err := c.lc.Logout(lctx); err != nil {
 						c.em.emit(Event{Type: "error", Message: "logout: " + err.Error()})
+					} else if err := c.lc.StartLoginInteractive(lctx); err != nil {
+						c.logf("StartLoginInteractive after logout: %v", err)
 					}
 					cancel()
-					c.mu.Lock()
-					c.lastKey, c.lastURL = "", ""
-					c.mu.Unlock()
 				}
 			}
 		}
@@ -457,6 +497,7 @@ func main() {
 
 	fs := flag.NewFlagSet("aula-tsnet-client", flag.ExitOnError)
 	stateDir := fs.String("state-dir", "", "where the node keeps its identity (required)")
+	cacheDir := fs.String("cache-dir", "", "optional directory for immutable /assets/* disk cache")
 	hostname := fs.String("hostname", "aula-android", "this phone's name on the tailnet")
 	verbose := fs.Bool("verbose", false, "log tsnet's backend to stderr")
 	diagnose := fs.Bool("diagnose", false, "check name resolution and HTTPS to Tailscale's control server, then exit")
@@ -517,26 +558,35 @@ func main() {
 		ts.Close()
 		os.Exit(1)
 	}
-	c := &client{ts: ts, lc: lc, em: em, logf: logf, hostname: *hostname, addrs: map[string]netip.Addr{}}
+	c := &client{ts: ts, lc: lc, em: em, logf: logf, cache: newAssetCache(*cacheDir), hostname: *hostname, addrs: map[string]netip.Addr{}}
 	go c.commands(ctx, bufio.NewReader(os.Stdin), func() { cancel(errors.New("stdin closed")) })
 
-	tick := time.NewTicker(2 * time.Second)
+	poke := make(chan struct{}, 1)
+	go watchClientBus(ctx, lc, logf, poke)
+
+	tick := time.NewTicker(1 * time.Second)
 	defer tick.Stop()
 	c.refresh(ctx, true)
 	for running := true; running; {
 		select {
 		case <-ctx.Done():
 			running = false
+		case <-poke:
+			c.refresh(ctx, false)
 		case <-tick.C:
 			c.refresh(ctx, false)
 		}
+		c.mu.Lock()
+		isRunning := c.running
+		c.mu.Unlock()
+		if isRunning {
+			tick.Reset(8 * time.Second)
+		} else {
+			tick.Reset(1 * time.Second)
+		}
 	}
 	logf("shutting down: %v", context.Cause(ctx))
-	c.mu.Lock()
-	if c.fwd != nil {
-		c.fwd.srv.Close()
-	}
-	c.mu.Unlock()
+	c.closeForwarder()
 	done := make(chan struct{})
 	go func() { ts.Close(); close(done) }()
 	select {
@@ -544,6 +594,52 @@ func main() {
 	case <-time.After(8 * time.Second):
 	}
 	em.emit(Event{Type: "stopped"})
+}
+
+func watchClientBus(ctx context.Context, lc *local.Client, logf func(string, ...any), poke chan<- struct{}) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		w, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+		if err != nil {
+			if ctx.Err() == nil {
+				logf("WatchIPNBus: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, 15*time.Second)
+			continue
+		}
+		gotEvent := false
+		for {
+			n, err := w.Next()
+			if err != nil {
+				if ctx.Err() == nil {
+					logf("ipn bus: %v", err)
+				}
+				break
+			}
+			gotEvent = true
+			backoff = time.Second
+			if n.State != nil || n.BrowseToURL != nil || n.LoginFinished != nil || n.SelfChange != nil {
+				select {
+				case poke <- struct{}{}:
+				default:
+				}
+			}
+		}
+		w.Close()
+		if !gotEvent && ctx.Err() == nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, 15*time.Second)
+		}
+	}
 }
 
 // runDiagnose checks, from inside the phone, what the node needs before it can

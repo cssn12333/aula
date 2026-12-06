@@ -1,12 +1,31 @@
-# Keeps the GitHub Actions used by the workflows (pinned by commit SHA) up to date. npm dependencies are updated by hand.
-# While GitHub Actions is off for this repository nobody can run the workflows to test a new major version, so only
-# minor and patch updates are proposed; remove the `ignore` block once Actions is back.
+# Keeps GitHub Actions, npm packages and the Go tsnet module up to date with monthly minor/patch PRs.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: gomod
+    directory: /native/tsnet
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

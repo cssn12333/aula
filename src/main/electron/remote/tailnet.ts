@@ -87,34 +87,75 @@ export class Tailnet {
     // Aula entera; su salida ya dice qué pasó
     child.stdin?.on('error', (err) => log.warn('[tailnet] entrada', err.message))
     child.stdin?.write(JSON.stringify({ proxyKey: this.o.proxyKey }) + '\n')
-    createInterface({ input: child.stdout! }).on('line', (line) => this.onLine(line))
+    createInterface({ input: child.stdout! }).on('line', (line) => { if (this.child === child) this.onLine(line) })
     createInterface({ input: child.stderr! }).on('line', (line) => log.info('[tailnet]', line.slice(0, 400)))
-    child.on('error', (err) => { log.warn('[tailnet] no arrancó', err); this.set({ state: 'error', message: err.message }) })
+    child.on('error', (err) => {
+      if (this.child !== child) return
+      log.warn('[tailnet] no arrancó', err)
+      this.set({ state: 'error', message: err.message })
+    })
     child.on('exit', (code) => {
-      if (this.child === child) this.child = null
+      if (this.child !== child) return
+      this.child = null
       if (!this.wanted) { this.set({ state: 'off' }); return }
       // se cayó sin que nadie lo parase: se vuelve a intentar, cada vez con más espera
       this.restarts++
       const wait = Math.min(60_000, 2000 * 2 ** Math.min(this.restarts, 5))
       this.set({ state: 'error', message: tr(`El componente de Tailscale se cerró (código ${code ?? '?'}); se reintenta.`, `The Tailscale component closed (code ${code ?? '?'}); retrying.`) })
+      if (this.retry) clearTimeout(this.retry)
       this.retry = setTimeout(() => { this.retry = null; if (this.wanted) this.start(targetPort) }, wait)
     })
   }
 
   stop(): void {
+    void this.stopAndWait()
+  }
+
+  /** Pide al proceso auxiliar que cierre limpio (cerrando stdin) y espera su salida antes de escalar a señales. */
+  async stopAndWait(graceMs = 3500): Promise<void> {
     this.wanted = false
     if (this.retry) { clearTimeout(this.retry); this.retry = null }
     const child = this.child
     this.child = null
-    if (child) {
-      this.exiting.add(child)
-      // al cerrarle la entrada termina limpio; si no, se le pide
-      try { child.stdin?.end() } catch { /* ya cerrada */ }
-      const killTimer = setTimeout(() => { if (child.exitCode === null) child.kill('SIGTERM') }, 1500)
-      killTimer.unref?.()
-      child.once('exit', () => { clearTimeout(killTimer); this.exiting.delete(child) })
-    }
     this.set({ state: this.available ? 'off' : 'unavailable' })
+    if (!child) return
+    if (child.exitCode != null || child.signalCode != null) return
+    this.exiting.add(child)
+    await new Promise<void>((resolve) => {
+      let settled = false
+      const done = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(termTimer)
+        if (killTimer) clearTimeout(killTimer)
+        this.exiting.delete(child)
+        resolve()
+      }
+      child.once('exit', done)
+      child.once('close', done)
+      let killTimer: ReturnType<typeof setTimeout> | null = null
+      // al cerrarle la entrada termina limpio (flushea tailscaled.state); si no sale a tiempo, escalamos
+      try { child.stdin?.end() } catch { /* ya cerrada */ }
+      const termTimer = setTimeout(() => {
+        if (child.exitCode == null && child.signalCode == null) {
+          try { child.kill('SIGTERM') } catch { /* ya cerrado */ }
+          if (process.platform !== 'win32') {
+            killTimer = setTimeout(() => {
+              if (child.exitCode == null && child.signalCode == null) {
+                try { child.kill('SIGKILL') } catch { /* ya cerrado */ }
+              }
+              done()
+            }, 1500)
+            killTimer.unref?.()
+          } else {
+            done()
+          }
+        } else {
+          done()
+        }
+      }, graceMs)
+      termTimer.unref?.()
+    })
   }
 
   /** Cierre inmediato al salir del proceso (evita que aula-tsnet.exe quede bloqueando una actualización NSIS en Windows). */
@@ -126,7 +167,7 @@ export class Tailnet {
     for (const p of procs) {
       this.exiting.delete(p)
       try { p.stdin?.end() } catch { /* ya cerrada */ }
-      if (p.exitCode === null) {
+      if (p.exitCode == null && p.signalCode == null) {
         try { p.kill('SIGTERM') } catch { /* ya cerrado */ }
       }
     }

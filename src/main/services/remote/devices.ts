@@ -9,9 +9,10 @@
 //    Los códigos de propietario que el servidor abre solo (sin propietario todavía) comparten un tope de intentos fallidos:
 //    adivinar uno no puede seguir sin límite a base de esperar al siguiente. Pasado el tope hay que pedirlo a mano.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { writeFileAtomic } from '../fs'
+import { backupPath, readWithBackup, writeFileAtomic } from '../fs'
+import { log } from '../log'
 import { mergeAccepted } from '@shared/ai/consent'
 
 export interface RemoteDevice {
@@ -22,6 +23,8 @@ export interface RemoteDevice {
   platform: string
   /** Hace de ventana de Aula como servidor (remote/policy.ts): solo con un código de propietario. */
   owner?: boolean
+  /** Permiso opcional concedido desde el equipo host para administrar IA (proveedores, claves en el host, LM Studio, modelos locales). */
+  manageAI?: boolean
   /** sha256 de la ficha. */
   tokenHash: string
   created: string
@@ -69,24 +72,43 @@ export class DeviceRegistry {
   }
 
   private load(): void {
-    try {
-      if (!existsSync(this.file)) return
-      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { devices?: unknown; ownerMisses?: unknown }
-      if (typeof raw.ownerMisses === 'number' && Number.isFinite(raw.ownerMisses)) this.ownerMisses = Math.max(0, Math.floor(raw.ownerMisses))
-      if (!Array.isArray(raw.devices)) return
-      this.devices = raw.devices.flatMap((d): RemoteDevice[] => {
-        const o = d as Partial<RemoteDevice>
-        const consent = readConsent(o?.aiConsent)
-        return typeof o?.id === 'string' && typeof o.tokenHash === 'string' && typeof o.name === 'string'
-          ? [{ id: o.id, name: o.name, platform: typeof o.platform === 'string' ? o.platform : 'web', tokenHash: o.tokenHash, created: o.created ?? new Date(0).toISOString(), lastSeen: o.lastSeen ?? new Date(0).toISOString(), ...(o.owner === true ? { owner: true } : {}), ...(consent ? { aiConsent: consent } : {}) }]
-          : []
-      })
-    } catch { this.devices = [] }
+    if (!existsSync(this.file) && !existsSync(backupPath(this.file))) return
+    const parsed = readWithBackup(this.file, (text) => {
+      const raw = JSON.parse(text) as { devices?: unknown; ownerMisses?: unknown }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('devices.json no es un objeto')
+      return raw
+    })
+    if (!parsed) {
+      log.warn('[remoto] devices.json no se pudo leer y no hay copia anterior (apartado como .damaged)')
+      this.devices = []
+      return
+    }
+    if (parsed.fromBackup) log.warn('[remoto] devices.json estaba dañado; recuperado desde su copia anterior (.bak)')
+    const raw = parsed.value
+    if (typeof raw.ownerMisses === 'number' && Number.isFinite(raw.ownerMisses)) this.ownerMisses = Math.max(0, Math.floor(raw.ownerMisses))
+    if (!Array.isArray(raw.devices)) return
+    this.devices = raw.devices.flatMap((d): RemoteDevice[] => {
+      const o = d as Partial<RemoteDevice>
+      const consent = readConsent(o?.aiConsent)
+      return typeof o?.id === 'string' && typeof o.tokenHash === 'string' && typeof o.name === 'string'
+        ? [{
+            id: o.id,
+            name: o.name,
+            platform: typeof o.platform === 'string' ? o.platform : 'web',
+            tokenHash: o.tokenHash,
+            created: o.created ?? new Date(0).toISOString(),
+            lastSeen: o.lastSeen ?? new Date(0).toISOString(),
+            ...(o.owner === true ? { owner: true } : {}),
+            ...(o.manageAI === true ? { manageAI: true } : {}),
+            ...(consent ? { aiConsent: consent } : {})
+          }]
+        : []
+    })
   }
 
   private save(): void {
     mkdirSync(dirname(this.file), { recursive: true })
-    writeFileAtomic(this.file, JSON.stringify({ version: 1, devices: this.devices, ...(this.ownerMisses > 0 ? { ownerMisses: this.ownerMisses } : {}) }, null, 2))
+    writeFileAtomic(this.file, JSON.stringify({ version: 1, devices: this.devices, ...(this.ownerMisses > 0 ? { ownerMisses: this.ownerMisses } : {}) }, null, 2), { mode: 0o600, backup: true })
   }
 
   /** Empieza un emparejamiento que pide una persona (la ventana del Mac, un propietario, la consola del servidor): devuelve
@@ -173,7 +195,10 @@ export class DeviceRegistry {
     if (this.expired(device)) { this.revoke(device.id); return undefined }
     // se guarda como mucho una vez por hora: cada petición no escribe en disco
     const now = this.now()
-    if (now - Date.parse(device.lastSeen) > 3_600_000) { device.lastSeen = new Date(now).toISOString(); this.save() }
+    if (now - Date.parse(device.lastSeen) > 3_600_000) {
+      device.lastSeen = new Date(now).toISOString()
+      try { this.save() } catch (err) { log.warn('[remoto] no se pudo actualizar lastSeen del dispositivo', err) }
+    }
     return view(device)
   }
 
@@ -204,6 +229,16 @@ export class DeviceRegistry {
     return true
   }
 
+  /** Concede o retira el permiso de administrar proveedores de IA y modelos locales desde este dispositivo. */
+  setManageAI(id: string, enabled: boolean): boolean {
+    const device = this.devices.find((d) => d.id === id)
+    if (!device) return false
+    if (enabled) device.manageAI = true
+    else delete device.manageAI
+    this.save()
+    return true
+  }
+
   revoke(id: string): boolean {
     const before = this.devices.length
     this.devices = this.devices.filter((d) => d.id !== id)
@@ -213,7 +248,8 @@ export class DeviceRegistry {
   }
 
   private expired(d: RemoteDevice): boolean {
-    return this.now() - Date.parse(d.lastSeen) > TOKEN_DAYS * 86_400_000
+    const t = Date.parse(d.lastSeen)
+    return !Number.isFinite(t) || this.now() - t > TOKEN_DAYS * 86_400_000
   }
 
   private pruneExpired(): void {
@@ -223,5 +259,13 @@ export class DeviceRegistry {
 }
 
 function view(d: RemoteDevice): RemoteDeviceView {
-  return { id: d.id, name: d.name, platform: d.platform, created: d.created, lastSeen: d.lastSeen, ...(d.owner ? { owner: true } : {}) }
+  return {
+    id: d.id,
+    name: d.name,
+    platform: d.platform,
+    created: d.created,
+    lastSeen: d.lastSeen,
+    ...(d.owner ? { owner: true } : {}),
+    ...(d.manageAI ? { manageAI: true } : {})
+  }
 }

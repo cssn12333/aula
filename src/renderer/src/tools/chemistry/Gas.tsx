@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'motion/react'
 import { Card, SegmentedTabs, useTheme } from '@renderer/design'
+import { useAmbient } from '@renderer/design/ambient'
 import { ChemQuantity, type ChemUnit } from '@engine/chem/quantity'
 import { Gases } from '@engine/chem/solutions'
 import { formatNumber, parseNumber } from '../shared/lib/num'
@@ -99,6 +100,7 @@ export default function Gas() {
 function ParticleBox({ volume, moles, kelvin }: { volume: number; moles: number; kelvin: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const { reducedMotion, dark } = useTheme()
+  const ambient = useAmbient('activity')
   const state = useRef({ volume, moles, kelvin })
   state.current = { volume, moles, kelvin }
   useEffect(() => {
@@ -111,7 +113,7 @@ function ParticleBox({ volume, moles, kelvin }: { volume: number; moles: number;
     const line = css.getPropertyValue('--line-strong').trim() || '#847f7a'
     const N = 70
     const ps = Array.from({ length: N }, () => ({ x: Math.random(), y: Math.random(), a: Math.random() * Math.PI * 2 }))
-    let wall = 1
+    let wall = Math.max(0.25, Math.min(1, Math.sqrt(Math.max(0, state.current.volume) / 45)))
     let raf = 0
     let last = performance.now()
     const draw = (now: number) => {
@@ -120,7 +122,7 @@ function ParticleBox({ volume, moles, kelvin }: { volume: number; moles: number;
       const dpr = window.devicePixelRatio || 1
       const W = canvas.clientWidth
       const H = canvas.clientHeight
-      if (canvas.width !== W * dpr) {
+      if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
         canvas.width = W * dpr
         canvas.height = H * dpr
       }
@@ -128,7 +130,7 @@ function ParticleBox({ volume, moles, kelvin }: { volume: number; moles: number;
       ctx.clearRect(0, 0, W, H)
       const { volume: v, moles: m, kelvin: k } = state.current
       const targetWall = Math.max(0.25, Math.min(1, Math.sqrt(Math.max(0, v) / 45)))
-      wall += (targetWall - wall) * Math.min(1, dt * 6)
+      wall = reducedMotion ? targetWall : wall + (targetWall - wall) * Math.min(1, dt * 6)
       const count = Math.max(4, Math.min(N, Math.round(Number.isFinite(m) ? m * 18 : 4)))
       const speed = reducedMotion ? 0 : 0.12 * Math.sqrt(Math.max(1, Number.isFinite(k) ? k : 273) / 273)
       const bw = (W - 24) * wall
@@ -163,11 +165,12 @@ function ParticleBox({ volume, moles, kelvin }: { volume: number; moles: number;
         ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 5, 5)
       }
       ctx.globalAlpha = 1
-      raf = requestAnimationFrame(draw)
+      // Con movimiento reducido o ventana oculta dibujamos un fotograma estático sin bucle continuo
+      if (!reducedMotion && ambient) raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [reducedMotion, dark])
+  }, [reducedMotion, dark, ambient, volume, moles, kelvin])
   return <canvas ref={ref} className="mt-4 w-full flex-1 min-h-[220px]" style={{ imageRendering: 'pixelated' }} aria-hidden />
 }
 

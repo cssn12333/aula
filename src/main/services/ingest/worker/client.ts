@@ -164,8 +164,16 @@ export class IngestWorkerClient implements IngestRunner {
     try {
       this.sendSettings(live)
       live.proc.post({ type: 'read', id: job.id, input: job.input, options: toWireOptions(job.options, job.rasterizer) })
-    } catch {
-      // Se cerró justo ahora: lo trata su aviso de salida
+    } catch (err) {
+      // Si el proceso murió justo ahora, `onExit` reintenta o cae al proceso principal; si sigue vivo (p. ej. DataCloneError),
+      // rechazamos enseguida en vez de colgar hasta stallMs (3 min)
+      const timer = setTimeout(() => {
+        if (this.worker === live && this.running.has(job.id)) {
+          this.running.delete(job.id)
+          this.settle(job, err instanceof Error ? err : workerCrashedError())
+        }
+      }, 50)
+      timer.unref?.()
     }
     this.touch()
   }

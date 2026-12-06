@@ -68,7 +68,10 @@
     "generic": "出错了",
     "retry": "请稍后再试。",
     "screen": "无法显示此页面。你的课程和学习进度都安全保存着。",
-    "details": "技术详情"
+    "details": "技术详情",
+    "reloadApp": "重新加载 Aula",
+    "goHome": "返回今日",
+    "reconnecting": "正在重新连接到 Aula…"
   },
   "approval": {
     "action": {
@@ -87,11 +90,15 @@
   "aiConsent": {
     "title": "使用 AI 前的说明",
     "lead": "为了回答你的问题、批改作答并生成课程，Mac 上的 Aula 会向第三方 AI 发送数据：",
+    "leadWin": "为了回答你的问题、批改作答并生成课程，Windows 电脑上的 Aula 会向第三方 AI 发送数据：",
+    "leadLinux": "为了回答你的问题、批改作答并生成课程，Linux 电脑上的 Aula 会向第三方 AI 发送数据：",
     "leadServer": "为了回答你的问题、批改作答并生成课程，你的 Aula 服务器会向第三方 AI 发送数据：",
     "usesAnswers": "你输入和添加的内容，以及课程、进度和 Aula 记住的信息中所需的部分",
     "usesRecordings": "你添加的录音，用于转写文字",
     "policy": "各服务商依据各自的隐私政策处理这些数据。Luum Labs 不会收到任何数据。",
     "change": "你可以在“设置 → 你的 AI”中更换 AI，或切换为运行在本地电脑上的模型。",
+    "changeWin": "你可以在“设置 → 你的 AI”中更换 AI，或切换为运行在 Windows 电脑本地的模型。",
+    "changeLinux": "你可以在“设置 → 你的 AI”中更换 AI，或切换为运行在 Linux 电脑本地的模型。",
     "changeServer": "你可以在“设置 → 你的 AI”中更换 AI，或切换为运行在服务器本地的模型。",
     "privacy": "隐私政策",
     "accept": "继续",

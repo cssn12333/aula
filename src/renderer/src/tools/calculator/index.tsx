@@ -588,8 +588,14 @@ function History({ onUse, bare }: { onUse: (e: CalcEntry) => void; bare?: boolea
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, x: 20 }}
                   transition={spring.smooth}
-                  className="group relative flex items-center gap-3 px-5 py-2 min-h-[52px] hover:bg-fill1 cursor-default border-t-[0.5px] border-line-soft first:border-t-0"
+                  role="button"
+                  tabIndex={0}
+                  className="group relative flex items-center gap-3 px-5 py-2 min-h-[52px] hover:bg-fill1 cursor-default border-t-[0.5px] border-line-soft first:border-t-0 outline-none focus-visible:ring-2 focus-visible:ring-accent-line"
                   onClick={() => onUse(e)}
+                  onKeyDown={(ev) => {
+                    if (ev.target !== ev.currentTarget) return
+                    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onUse(e) }
+                  }}
                 >
                   <div className="min-w-0 flex-1 overflow-hidden text-text2 text-[16px] whitespace-nowrap">
                     <Tex tex={localizeTex(e.tex, comma)} />
@@ -607,7 +613,7 @@ function History({ onUse, bare }: { onUse: (e: CalcEntry) => void; bare?: boolea
                       </>
                     )}
                   </div>
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2 hidden group-hover:flex items-center gap-0.5 rounded-[10px] bg-raised shadow-[var(--e2)] border-[0.5px] border-line p-0.5">
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 hidden group-hover:flex group-focus-within:flex items-center gap-0.5 rounded-[10px] bg-raised shadow-[var(--e2)] border-[0.5px] border-line p-0.5">
                     <IconButton label={t('calculator.reuse')} size="sm" onClick={(ev) => { ev.stopPropagation(); onUse(e) }}>
                       <CornerDownLeft size={14} />
                     </IconButton>

@@ -5,7 +5,7 @@ import { app, net } from 'electron'
 import { AulaError, invalidArgs } from '@main/services/errors'
 import { log } from '@main/services/log'
 import { agentsService, configureAgents, killAllLive, modelIdArg } from '@main/services/agents'
-import { configureLocalAI, localAI, registerLocalProviders, type FetchLike } from '@main/services/local-ai'
+import { configureLocalAI, lmStudio, localAI, registerLocalProviders, type FetchLike } from '@main/services/local-ai'
 import { invalidateAvailability, registerProviderFactory } from '@main/services/ai/registry'
 import { emit, handle } from '../rpc'
 import { tr } from '@shared/ai/i18n'
@@ -28,6 +28,7 @@ export function register(): void {
   configureAgents({ fetch: fetchImpl })
   const local = localAI()
   const agents = agentsService()
+  const lms = lmStudio()
 
   // los agentes CLI los registra el dominio «ai» (`registerCLIProviders`); el motor de Aula, aquí
   registerLocalProviders(registerProviderFactory, local)
@@ -36,6 +37,7 @@ export function register(): void {
   const changed = (): void => {
     agents.invalidate()
     invalidateAvailability()
+    emit('ai.changed', { reason: 'configure' })
   }
 
   handle('agents.detect', (args) => agents.detect(flagArg(args, 'refresh')))
@@ -68,6 +70,36 @@ export function register(): void {
     return local.engineStatus()
   })
   handle('local.stop', () => local.stopEngine())
+
+  // LM Studio (bucle local 127.0.0.1 en el host)
+  handle('lmstudio.status', () => lms.status())
+  handle('lmstudio.load', async (args) => {
+    const result = await lms.load(args)
+    changed()
+    return result
+  })
+  handle('lmstudio.unload', async (args) => {
+    const result = await lms.unload(args)
+    changed()
+    return result
+  })
+  handle('lmstudio.setPort', async (args) => {
+    const result = await lms.setPort(args)
+    changed()
+    return result
+  })
+  handle('lmstudio.server', async (args) => {
+    const result = await lms.serverControl(args)
+    changed()
+    return result
+  })
+  handle('lmstudio.download', (args) => lms.download(args))
+  handle('lmstudio.downloadStatus', async (args) => {
+    const job = await lms.downloadStatus(args)
+    if (job.status === 'completed' || job.status === 'already_downloaded') changed()
+    return job
+  })
+  handle('lmstudio.search', (args) => lms.search(args))
 
   // al salir: descargas canceladas (lo bajado se queda), motor apagado y ningún agente huérfano
   app.on('will-quit', () => {

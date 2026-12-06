@@ -3,11 +3,11 @@
 // Cancelar (`signal`) deja el `.part` para continuar después. La red se inyecta (`fetch`): el proceso principal puede pasar la de
 // Electron, que respeta el proxy del sistema.
 import { createHash } from 'node:crypto'
-import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { tr } from '@shared/ai/i18n'
-import { writeFileAtomic } from '../fs'
+import { renameOver, writeFileAtomic } from '../fs'
 import { AulaError } from '../errors'
 import { CancelledError } from '../agents/errors'
 import { freeSpace as defaultFreeSpace } from './hardware'
@@ -252,7 +252,7 @@ export class Downloader {
     }
     try {
       rmSync(f.destination, { force: true })
-      renameSync(part, f.destination)
+      renameOver(part, f.destination)
       writeFileAtomic(sidecarPath(f), hash)
     } catch (err) {
       throw DownloadError.write(errorText(err))
@@ -360,7 +360,12 @@ export class Downloader {
         pending = []
         pendingBytes = 0
         try {
-          await handle.write(data)
+          let off = 0
+          while (off < data.length) {
+            const { bytesWritten } = await handle.write(data, off, data.length - off)
+            if (bytesWritten <= 0) throw new Error('escritura incompleta')
+            off += bytesWritten
+          }
         } catch (err) {
           const code = (err as NodeJS.ErrnoException).code
           await handle.close().catch(() => undefined)

@@ -8,14 +8,13 @@
 //   server.pid · .server-key · llama-server.log
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { HardwareProfile } from '@shared/agents'
 import { tr } from '@shared/ai/i18n'
 import { AulaError } from '../errors'
-import { readJSON, writeFileAtomic, writeJSONAtomic } from '../fs'
-import { log } from '../log'
+import { readJSON, renameOver, writeFileAtomic, writeJSONAtomic } from '../fs'
 import { captureCommand } from '../agents/child-process'
 import { CancelledError } from '../agents/errors'
 import { ArchiveError, extractArchive, readMarker } from './archive'
@@ -278,7 +277,7 @@ export class AulaEngine {
 
   // MARK: Instalar
 
-  private async resolveAsset(): Promise<EngineAsset> {
+  private async resolveAsset(signal?: AbortSignal): Promise<EngineAsset> {
     if (this.assetOverride) return this.assetOverride
     const hw = await this.hardware().catch(() => undefined)
     const target = platformTarget(hw)
@@ -288,7 +287,7 @@ export class AulaEngine {
     }
     const variants = engineVariants(target)
     if (variants.length === 0) throw EngineError.unsupported(`${target.platform} ${target.arch}`)
-    const assets = await this.releaseAssets()
+    const assets = await this.releaseAssets(signal)
     const picked = pickEngineAsset(assets, this.build, variants)
     if (!picked) throw EngineError.unsupported(`${target.platform} ${target.arch}`)
     this.variant = picked.variant
@@ -297,18 +296,28 @@ export class AulaEngine {
   }
 
   /** Paquetes de la versión fijada (API de GitHub, con caché en disco: el límite sin cuenta es de 60 peticiones por hora). */
-  private async releaseAssets(): Promise<GitHubAsset[]> {
+  private async releaseAssets(signal?: AbortSignal): Promise<GitHubAsset[]> {
     const cacheFile = join(this.folder, `release-${this.build}.json`)
     const cached = readJSON<{ assets?: GitHubAsset[] }>(cacheFile)
     if (cached?.assets?.length) return cached.assets
+    if (signal?.aborted) throw new CancelledError()
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 30_000)
+    const onAbort = (): void => ctrl.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
     let res: Response
     try {
       res = await this.fetchImpl(`https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${encodeURIComponent(this.build)}`, {
-        headers: { accept: 'application/vnd.github+json', 'user-agent': 'Aula/2.0', 'x-github-api-version': '2022-11-28' }
+        headers: { accept: 'application/vnd.github+json', 'user-agent': 'Aula/2.0', 'x-github-api-version': '2022-11-28' },
+        signal: ctrl.signal
       })
     } catch (err) {
+      if (signal?.aborted) throw new CancelledError()
       const reason = err instanceof Error ? err.message : String(err)
       throw new AulaError('local_network', tr(`No pude consultar las versiones de llama.cpp: ${reason}`, `I couldn’t check the llama.cpp versions: ${reason}`))
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
     }
     if (!res.ok) {
       throw new AulaError(
@@ -332,7 +341,7 @@ export class AulaEngine {
   async install(progress: (p: TransferProgress) => void = () => undefined, signal?: AbortSignal): Promise<void> {
     if (this.isInstalled) return
     mkdirSync(this.folder, { recursive: true })
-    const asset = await this.resolveAsset()
+    const asset = await this.resolveAsset(signal)
     // nunca se ejecuta un motor sin comprobar su huella (GitHub publica el SHA-256 de cada archivo de la versión)
     if (!asset.sha256) {
       throw new Error(
@@ -363,7 +372,7 @@ export class AulaEngine {
       if (this.verify) await verifyMacSignature(server)
       const rel = relative(unpack, server).split(sep).join('/')
       rmSync(this.installFolder, { recursive: true, force: true })
-      renameSync(unpack, this.installFolder)
+      renameOver(unpack, this.installFolder)
       writeFileAtomic(join(this.installFolder, '.installed'), rel)
     } finally {
       rmSync(unpack, { recursive: true, force: true })

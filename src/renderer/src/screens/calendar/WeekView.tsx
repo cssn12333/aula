@@ -45,7 +45,7 @@ export function WeekView({ anchor, events, selected, onSelect, span = 7, onStep 
     if (scrolled.current || !scroller.current) return
     scrolled.current = true
     const h = Math.max(START_H, Math.min(firstHour, new Date().getHours() - 2))
-    scroller.current.scrollTo({ top: (h - START_H) * HOUR, behavior: 'smooth' })
+    scroller.current.scrollTo({ top: (h - START_H) * HOUR, behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
   }, [firstHour])
   const hours = Array.from({ length: END_H - START_H + 1 }, (_, i) => START_H + i)
   return (

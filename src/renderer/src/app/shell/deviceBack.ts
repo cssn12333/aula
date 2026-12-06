@@ -8,7 +8,7 @@
 import { hideLive, useLive } from '@renderer/lib/live'
 import { navigate, useNav } from '../router'
 import { routeToHash } from '../routeHash'
-import { usePalette } from './CommandPalette'
+import { usePalette } from './paletteStore'
 import { backAction, type BackAction } from './backAction'
 
 /** Capas que se cierran con Esc: diálogos y paneles, menús, listas desplegadas. */

@@ -14,6 +14,7 @@ import { preflightDrawingTexts } from '@renderer/lib/figureExport/StaticDrawingT
 import { drawingExportBounds } from '@renderer/lib/figureExport/drawingBounds'
 import { diagramExportBounds } from '@renderer/lib/figureExport/diagramBounds'
 import { assertChartRenderContext, chartExportBounds } from '@renderer/lib/figureExport/chartBounds'
+import 'katex/dist/katex.min.css'
 import './figure-render.css'
 
 declare global { interface Window { aulaFigureRender: FigureRenderApi } }

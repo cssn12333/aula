@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SourceChunk, SourceMeta, SourcePage } from '@shared/ingest'
+import type { SourceChunk, SourceMeta } from '@shared/ingest'
 import { writeFileAtomic } from '../fs'
 import { validChunk } from '../search/searchIndex'
 import { SafePath } from '../store/safePath'

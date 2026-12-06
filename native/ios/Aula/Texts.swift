@@ -29,6 +29,7 @@ enum Texts {
     static var chooseOffline: String { t("sin conexión", "offline") }
     static var chooseAnother: String { t("Abrir otra Aula", "Open another Aula") }
     static var failedTitle: String { t("La red privada no arranca", "The private network won’t start") }
+    static var timeoutBody: String { t("La red privada está tardando demasiado en responder. Comprueba tu conexión a internet e inténtalo de nuevo.", "The private network is taking too long to respond. Check your internet connection and try again.") }
     static var retry: String { t("Reintentar", "Try again") }
     static var signOut: String { t("Cerrar sesión de Tailscale", "Sign out of Tailscale") }
     static var deleteTailscale: String { t("Cómo borrar tu cuenta de Tailscale", "How to delete your Tailscale account") }

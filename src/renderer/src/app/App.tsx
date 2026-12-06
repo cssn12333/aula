@@ -1,14 +1,15 @@
 // Raíz de la interfaz: tema, fondo vivo, barra lateral, barra superior, pantallas con transición y capas flotantes.
-import { Suspense, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { useTranslation } from 'react-i18next'
-import { SunCursor, ThemeProvider, Toaster, Spinner, cx, useTheme } from '@renderer/design'
+import { ThemeProvider, Toaster, Spinner, cx, useTheme } from '@renderer/design'
 import { installDabs } from '@renderer/design/paint'
 import { api } from '@renderer/lib/api'
-import { setLanguage, pickLanguage } from '@renderer/i18n'
+import { loadNamespaces, setLanguage, pickLanguage } from '@renderer/i18n'
 import { applyEngineLanguage } from '@engine/language'
 import { useSettings, wireSettings } from '@renderer/lib/settings'
 import { wireCourses } from '@renderer/lib/courses'
+import { useLive, wireLive } from '@renderer/lib/live'
 import { Sidebar, TOGGLE_SIDEBAR_EVENT, useSidebarState } from './shell/Sidebar'
 import { KeychainNotice } from './shell/KeychainNotice'
 import { UpdateNotice } from './shell/UpdateNotice'
@@ -17,11 +18,10 @@ import { isCompact, useCompact } from './shell/compact'
 import { installScreenScroll } from './shell/screenScroll'
 import { installDeviceBack } from './shell/deviceBack'
 import { installKeyboardWatch } from './shell/keyboard'
-import { LivePanel } from './shell/LivePanel'
+import { usePalette } from './shell/paletteStore'
 import { routeFromHash, routeToHash } from './routeHash'
 import { TopBar } from './shell/TopBar'
 import { useTitleStore } from './title'
-import { CommandPalette } from './shell/CommandPalette'
 import { navigate, useNav, routeKey, ScreenScopeContext, type Route } from './router'
 import { SCREENS, prepareScreen, preloadScreensWhenIdle } from './screens'
 import './screens.css'
@@ -30,10 +30,21 @@ import { useBuiltinCommands } from './shell/commands'
 import { AppCommands } from './shell/AppCommands'
 import { AchievementToast } from './shell/AchievementToast'
 import { Approvals } from './shell/Approvals'
-import { AIConsentDialog } from './shell/AIConsent'
 import { ErrorBoundary } from './ErrorBoundary'
-import { FloatingTools } from '@renderer/tools/floating'
-import { Onboarding } from '@renderer/screens/onboarding'
+import { usePinnedTools } from '@renderer/tools/pinnedStore'
+
+const Onboarding = lazy(() =>
+  Promise.all([import('@renderer/screens/onboarding'), loadNamespaces(['onboarding', 'settings']).catch(() => undefined)]).then(([m]) => ({ default: m.Onboarding }))
+)
+const CommandPalette = lazy(() =>
+  Promise.all([import('./shell/CommandPalette'), loadNamespaces(['tools', 'settings']).catch(() => undefined)]).then(([m]) => ({ default: m.CommandPalette }))
+)
+const LivePanel = lazy(() => import('./shell/LivePanel').then((m) => ({ default: m.LivePanel })))
+const FloatingTools = lazy(() =>
+  Promise.all([import('@renderer/tools/floating'), loadNamespaces(['tools']).catch(() => undefined)]).then(([m]) => ({ default: m.FloatingTools }))
+)
+const AIConsentDialog = lazy(() => import('./shell/AIConsent').then((m) => ({ default: m.AIConsentDialog })))
+const SunCursor = lazy(() => import('@renderer/design/cursor/SunCursor').then((m) => ({ default: m.SunCursor })))
 
 export function App() {
   const settings = useSettings((s) => s.settings)
@@ -125,6 +136,7 @@ export function App() {
         {!compact && sidebarOpen && <Sidebar />}
         <Sheet compact={compact} sidebarOpen={sidebarOpen}>
           {!immersive && <Bar compact={compact} sidebarOpen={sidebarOpen} />}
+          {remote && <RemoteOfflineBanner />}
           {!compact && !sidebarOpen && (
             <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col gap-1 empty:hidden [&>*]:pointer-events-auto">
               <KeychainNotice collapsed />
@@ -136,13 +148,23 @@ export function App() {
         {compact && !immersive && <CompactTabs />}
       </div>
       {/* la bienvenida se hace en el Mac (allí se elige la IA); un dispositivo entra directo */}
-      <AnimatePresence>{settings && !settings.onboarded && !remote && <Onboarding key="onboarding" />}</AnimatePresence>
-      {!compact && <FloatingTools />}
-      <CommandPalette />
-      <LivePanel />
+      <AnimatePresence>
+        {settings && !settings.onboarded && !remote && (
+          <Suspense key="onboarding" fallback={null}>
+            <Onboarding />
+          </Suspense>
+        )}
+      </AnimatePresence>
+      {!compact && <FloatingToolsHost />}
+      <CommandPaletteHost />
+      <LivePanelHost />
       <Approvals />
       {/* el aviso de la IA de terceros: solo en un dispositivo (lib/aiConsent.ts) */}
-      {remote && <AIConsentDialog />}
+      {remote && (
+        <Suspense fallback={null}>
+          <AIConsentDialog />
+        </Suspense>
+      )}
       <AchievementToast />
       <Toaster />
       {!remote && <AppCursor />}
@@ -150,11 +172,74 @@ export function App() {
   )
 }
 
+/** Atajo global ⌘K / Ctrl+K; carga `cmdk` y el cuerpo de la paleta solo la primera vez que se abre. */
+function CommandPaletteHost() {
+  const isOpen = usePalette((s) => s.isOpen)
+  const [ever, setEver] = useState(isOpen)
+  useEffect(() => {
+    if (isOpen && !ever) setEver(true)
+  }, [isOpen, ever])
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        const s = usePalette.getState()
+        if (s.isOpen) s.close()
+        else s.open()
+      }
+    }
+    window.addEventListener('keydown', fn)
+    return () => window.removeEventListener('keydown', fn)
+  }, [])
+  if (!ever) return null
+  return (
+    <Suspense fallback={null}>
+      <CommandPalette />
+    </Suspense>
+  )
+}
+
+/** Escucha las sesiones en vivo desde el inicio, pero solo carga el panel pesado cuando hay una abierta. */
+function LivePanelHost() {
+  const active = useLive((s) => s.state !== null)
+  const [ever, setEver] = useState(active)
+  useEffect(() => wireLive(), [])
+  useEffect(() => {
+    if (active && !ever) setEver(true)
+  }, [active, ever])
+  if (!ever) return null
+  return (
+    <Suspense fallback={null}>
+      <LivePanel />
+    </Suspense>
+  )
+}
+
+/** Solo carga el catálogo de herramientas flotantes si hay alguna fijada. */
+function FloatingToolsHost() {
+  const hasPinned = usePinnedTools((s) => s.pinned.length > 0)
+  const [ever, setEver] = useState(hasPinned)
+  useEffect(() => {
+    if (hasPinned && !ever) setEver(true)
+  }, [hasPinned, ever])
+  if (!ever) return null
+  return (
+    <Suspense fallback={null}>
+      <FloatingTools />
+    </Suspense>
+  )
+}
+
 /** El cursor-sol de Aula (Ajustes → Apariencia), con el tema y el movimiento ya resueltos. */
 function AppCursor() {
   const cursor = useSettings((s) => s.settings?.general.cursor ?? 'sun')
   const { dark, reducedMotion } = useTheme()
-  return <SunCursor enabled={cursor === 'sun'} dark={dark} reducedMotion={reducedMotion} />
+  if (cursor !== 'sun') return null
+  return (
+    <Suspense fallback={null}>
+      <SunCursor enabled dark={dark} reducedMotion={reducedMotion} />
+    </Suspense>
+  )
 }
 
 /**
@@ -314,12 +399,26 @@ function ScreenLayer({ layer, active, onGone, onEntered }: { layer: Layer; activ
       inert={!active}
     >
       <ScreenScopeContext.Provider value={scope}>
-        <ErrorBoundary>
+        <ErrorBoundary resetKey={layer.key} onGoHome={() => navigate({ name: 'home' })}>
           <Suspense fallback={<ScreenFallback />}>
             <Screen />
           </Suspense>
         </ErrorBoundary>
       </ScreenScopeContext.Provider>
+    </div>
+  )
+}
+
+/** Aviso discreto cuando se corta el enlace de eventos con el equipo host (vuelve a ocultarse solo al reconectar). */
+function RemoteOfflineBanner() {
+  const { t } = useTranslation('common')
+  const [offline, setOffline] = useState(false)
+  useEffect(() => api.on('remote.connection', (p) => setOffline(!p?.online)), [])
+  if (!offline) return null
+  return (
+    <div role="status" aria-live="polite" className="mx-auto mt-1 mb-1 flex items-center gap-2 rounded-full border border-line bg-surface2 px-3 py-1 t-footnote text-text2 shadow-[var(--e1)]">
+      <Spinner size={12} />
+      <span>{t('errors.reconnecting')}</span>
     </div>
   )
 }

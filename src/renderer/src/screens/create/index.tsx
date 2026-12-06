@@ -176,6 +176,7 @@ export default function CreateScreen() {
                 autoFocus={canAutoFocus()}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                aria-label={t('titlePlaceholder')}
                 placeholder={t('titlePlaceholder')}
                 className="mt-5 w-full bg-transparent font-serif text-[28px] leading-9 outline-none placeholder:text-text3 border-b-[1.5px] border-line focus:border-accent pb-2 transition-colors"
               />

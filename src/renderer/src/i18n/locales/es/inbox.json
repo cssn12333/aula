@@ -180,6 +180,8 @@
     "fixRetry": "Reintentar",
     "fixBudget": "Ajustar",
     "onMac": "Se arregla en Aula, en tu Mac.",
+    "onWin": "Se arregla en Aula, en tu PC con Windows.",
+    "onLinux": "Se arregla en Aula, en tu equipo Linux.",
     "onServer": "Lo arregla el propietario de tu servidor de Aula, en Ajustes."
   },
   "automations": {

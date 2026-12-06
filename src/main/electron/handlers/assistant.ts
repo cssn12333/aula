@@ -321,10 +321,10 @@ export function register(): void {
     if (!getLibrary().openPack(id)) throw new AulaError('not_found', tr('Ese curso no existe.', "That course doesn't exist."))
     return withRun(assistantService().latestTutorThread(id))
   })
-  handle('chat.send', (args) => {
+  handle('chat.send', (args, ctx) => {
     const o = obj(args)
     return assistantService().send({
-      threadId: str(o, 'threadId', 100) as string, text: messageText(o), mentions: mentions(o.mentions), attachments: userFiles.check(strings(o, 'attachments', 10, 4096) ?? []),
+      threadId: str(o, 'threadId', 100) as string, text: messageText(o), mentions: mentions(o.mentions), attachments: userFiles.check(strings(o, 'attachments', 10, 4096) ?? [], ctx.remote?.deviceId),
       context: context(o.context), messageId: str(o, 'messageId', 80, false)
     })
   })

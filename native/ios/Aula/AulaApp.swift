@@ -8,15 +8,21 @@ struct AulaApp: App {
     /// Uno para toda la app (la app se crea una sola vez); las vistas lo observan.
     private let model = AppModel()
     @Environment(\.scenePhase) private var phase
+    /// iOS pasa por .background → .inactive → .active al volver: recordamos si realmente estuvo en segundo plano
+    /// (así Centro de Control o Face ID, que solo van a .inactive, no recargan nada, y volver del fondo sí se detecta siempre).
+    @State private var wasInBackground = false
 
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
                 .task { await model.start() }
-                .onChange(of: phase) { old, now in
-                    // Solo al volver desde segundo plano (no al bajar el Centro de Control, Face ID ni en el arranque inicial):
-                    // evita recargar toda la vista web innecesariamente cuando iOS nunca suspendió la app.
-                    if old == .background, now == .active { Task { await model.cameToForeground() } }
+                .onChange(of: phase) { _, now in
+                    if now == .background {
+                        wasInBackground = true
+                    } else if now == .active, wasInBackground {
+                        wasInBackground = false
+                        Task { await model.cameToForeground() }
+                    }
                 }
         }
     }

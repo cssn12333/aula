@@ -15,13 +15,13 @@ import { maskAPIKey } from '@shared/ai/apiKey'
 import { pick, tr } from '@shared/ai/i18n'
 import { settingsPath } from '@shared/settings/sections'
 import type { AIProviderGroup } from '@shared/ai/views'
-import type { ModelInfo } from '@shared/ai/types'
+import type { ChatRequest, ChatResponse, ModelInfo } from '@shared/ai/types'
 import { reasoningCaps, type ReasoningCapabilities } from '@shared/ai/reasoning'
 import { getSettings } from '../settings'
 import { log } from '../log'
 import { costMeter, meteredModel, type CostMeter } from '../costs'
 import { AIError } from './errors'
-import type { ChatModel } from './model'
+import type { ChatModel, CompleteOptions } from './model'
 import { reasoningCapabilitiesFor, type ProviderConfig } from './providers/config'
 import { resolveDeps, type ProviderDeps } from './providers/base'
 import { hasStoredKey, missingKeyError, needsKey as configNeedsKey } from './providers/keys'
@@ -42,6 +42,8 @@ export interface ProviderAvailability {
   /** Por qué no (frase corta para la persona). */
   reason?: string
   models?: string[]
+  /** Subconjunto de `models` ya cargados en memoria (p. ej. LM Studio: vacío = hay modelos instalados pero ninguno cargado aún). */
+  loadedModels?: string[]
 }
 
 export interface ProviderFactoryContext {
@@ -56,8 +58,12 @@ export type ProviderFactory = (config: AIProviderConfig, ctx: ProviderFactoryCon
 /** Comprueba si el proveedor se puede usar (CLI instalada y con sesión, servidor en marcha…). Se guarda en caché. */
 export type ProviderProbe = (config: AIProviderConfig, ctx: ProviderFactoryContext) => ProviderAvailability | Promise<ProviderAvailability>
 
+/** Lista los modelos disponibles de un proveedor registrado (p. ej. catálogo de una CLI o motor local). */
+export type ProviderModelLister = (config: AIProviderConfig, ctx: ProviderFactoryContext) => Promise<ModelInfo[]>
+
 export interface ProviderRegistrationOptions {
   probe?: ProviderProbe
+  listModels?: ProviderModelLister
   /** Cuánto vale un resultado de `probe` (ms): 60 s si está disponible, 15 s si no. */
   probeTTLms?: number
 }
@@ -65,6 +71,7 @@ export interface ProviderRegistrationOptions {
 interface Registration {
   factory: ProviderFactory
   probe?: ProviderProbe
+  listModels?: ProviderModelLister
   probeTTLms?: number
 }
 
@@ -73,7 +80,7 @@ const registry = new Map<AIProviderKind, Registration>()
 
 /** Registra (o sustituye) la fábrica de un tipo de proveedor. Devuelve la función que lo quita. */
 export function registerProviderFactory(kind: AIProviderKind, factory: ProviderFactory, options: ProviderRegistrationOptions = {}): () => void {
-  const reg: Registration = { factory, probe: options.probe, probeTTLms: options.probeTTLms }
+  const reg: Registration = { factory, probe: options.probe, listModels: options.listModels, probeTTLms: options.probeTTLms }
   registry.set(kind, reg)
   invalidateAvailability()
   return () => {
@@ -92,6 +99,11 @@ export function unregisterProviderFactory(kind: AIProviderKind): void {
 /** ¿Lo implementa un módulo registrado (y no la API de serie)? */
 export function isRegisteredKind(kind: AIProviderKind): boolean {
   return registry.has(kind)
+}
+
+/** Función que lista los modelos de un tipo registrado, si declaró una. */
+export function registeredModelLister(kind: AIProviderKind): ProviderModelLister | undefined {
+  return registry.get(kind)?.listModels
 }
 
 /** ¿Hay implementación para este tipo (de serie o registrada)? */
@@ -141,12 +153,15 @@ function labelFor(preset: ProviderPreset | undefined, stored: AIProviderConfig |
   return own || stored?.id || preset?.id || ''
 }
 
-/** Niveles de razonamiento por modelo del catálogo guardado (los publica la API o una CLI y mandan sobre la lista conocida). */
-function catalogReasoning(provider: ProviderConfig): Record<string, ReasoningCapabilities> | undefined {
+/** Niveles de razonamiento por modelo del catálogo guardado (API o CLI; mandan sobre la lista conocida). */
+export function catalogReasoning(provider: ProviderConfig): Record<string, ReasoningCapabilities> | undefined {
   const catalog = cachedCatalog(provider)
   if (!catalog || (catalog.source !== 'api' && catalog.source !== 'cli')) return undefined
   const out: Record<string, ReasoningCapabilities> = {}
   for (const m of [...catalog.models, ...catalog.popular, ...catalog.free]) if (m.reasoningCapabilities) out[m.id] = m.reasoningCapabilities
+  if (catalog.source === 'cli' && catalog.models[0]?.reasoningCapabilities?.efforts.length && !out['']) {
+    out[''] = catalog.models[0].reasoningCapabilities
+  }
   return Object.keys(out).length ? out : undefined
 }
 
@@ -235,6 +250,8 @@ export interface ProviderState extends ProviderEntry {
   availability?: string
   /** Modelos que dijo tener (servidores locales, CLIs), si se sabe. */
   models?: string[]
+  /** Modelos ya cargados en memoria (p. ej. LM Studio). */
+  loadedModels?: string[]
 }
 
 interface CacheItem {
@@ -245,14 +262,195 @@ interface CacheItem {
 }
 
 const availabilityCache = new Map<string, CacheItem>()
+let availabilityEpoch = 0
+const lmstudioLoading = new Map<string, Promise<void>>()
 
 /** Olvida las comprobaciones guardadas (de un proveedor o de todos). */
 export function invalidateAvailability(providerId?: string): void {
+  availabilityEpoch++
   if (!providerId) availabilityCache.clear()
   else for (const k of [...availabilityCache.keys()]) if (k.startsWith(providerId + '|')) availabilityCache.delete(k)
 }
 
 const cacheKey = (e: ProviderEntry) => [e.id, e.kind, e.provider.baseURL ?? '', e.provider.executable ?? '', e.hasKey ? 'k' : ''].join('|')
+
+function isLoopbackURL(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  try {
+    const u = new URL(raw)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined
+    const h = u.hostname.toLowerCase()
+    if (h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]') return u.origin
+  } catch {
+    /* dirección no válida */
+  }
+  return undefined
+}
+
+function lmStudioHeaders(entry: Pick<ProviderEntry, 'hasKey' | 'provider'>, deps: ProviderDeps): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (entry.hasKey && entry.provider.secretRef) {
+    const key = resolveDeps(deps).secrets.get(entry.provider.secretRef)
+    if (key) headers.Authorization = `Bearer ${key.trim()}`
+  }
+  return headers
+}
+
+/** Comprueba la API nativa de LM Studio (`/api/v1/models` y `/api/v0/models`) para incluir modelos instalados aunque no haya ninguno cargado. */
+async function probeLMStudioNative(entry: ProviderEntry, deps: ProviderDeps, headers: Record<string, string>, signal: AbortSignal): Promise<ProviderAvailability | undefined> {
+  const origin = isLoopbackURL(entry.provider.baseURL)
+  if (!origin) return undefined
+  const http = resolveDeps(deps).http
+  const v1 = await http.fetch(`${origin}/api/v1/models`, { method: 'GET', headers, signal })
+  if (v1.status === 401 || v1.status === 403) {
+    return { available: false, reason: tr('El servidor pide una clave: pégala en los ajustes de IA.', 'The server asks for a key: paste it in AI settings.') }
+  }
+  if (v1.status >= 200 && v1.status < 300) {
+    const json = tryParseJSON(await v1.text()) as { models?: unknown } | undefined
+    if (json && typeof json === 'object' && Array.isArray(json.models)) {
+      const loaded: string[] = []
+      const unloaded: string[] = []
+      for (const item of json.models) {
+        if (!item || typeof item !== 'object') continue
+        const m = item as Record<string, unknown>
+        const key = typeof m.key === 'string' ? m.key.trim() : ''
+        if (!key) continue
+        const type = typeof m.type === 'string' ? m.type.toLowerCase() : undefined
+        if (type && type !== 'llm' && type !== 'vlm') continue
+        const instances = Array.isArray(m.loaded_instances) ? m.loaded_instances : []
+        if (instances.length > 0) loaded.push(key)
+        else unloaded.push(key)
+      }
+      const models = sortedUnique(loaded).concat(sortedUnique(unloaded).filter((k) => !loaded.includes(k)))
+      if (!models.length) {
+        return {
+          available: false,
+          reason: tr('LM Studio está en marcha pero no tiene ningún modelo de chat descargado.', 'LM Studio is running but has no chat models downloaded.'),
+          models: [],
+          loadedModels: []
+        }
+      }
+      return { available: true, models, loadedModels: sortedUnique(loaded) }
+    }
+  }
+  const v0 = await http.fetch(`${origin}/api/v0/models`, { method: 'GET', headers, signal })
+  if (v0.status === 401 || v0.status === 403) {
+    return { available: false, reason: tr('El servidor pide una clave: pégala en los ajustes de IA.', 'The server asks for a key: paste it in AI settings.') }
+  }
+  if (v0.status >= 200 && v0.status < 300) {
+    const json = tryParseJSON(await v0.text()) as { data?: unknown } | undefined
+    if (json && typeof json === 'object' && Array.isArray(json.data) && json.data.some((x) => x && typeof x === 'object' && ('state' in x || 'type' in x))) {
+      const loaded: string[] = []
+      const unloaded: string[] = []
+      for (const item of json.data) {
+        if (!item || typeof item !== 'object') continue
+        const m = item as Record<string, unknown>
+        const id = typeof m.id === 'string' ? m.id.trim() : ''
+        if (!id) continue
+        const type = typeof m.type === 'string' ? m.type.toLowerCase() : undefined
+        if (type && type !== 'llm' && type !== 'vlm') continue
+        if (m.state === 'loaded') loaded.push(id)
+        else unloaded.push(id)
+      }
+      const models = sortedUnique(loaded).concat(sortedUnique(unloaded).filter((k) => !loaded.includes(k)))
+      if (!models.length) {
+        return {
+          available: false,
+          reason: tr('LM Studio está en marcha pero no tiene ningún modelo de chat descargado.', 'LM Studio is running but has no chat models downloaded.'),
+          models: [],
+          loadedModels: []
+        }
+      }
+      return { available: true, models, loadedModels: sortedUnique(loaded) }
+    }
+  }
+  return undefined
+}
+
+/** Carga el modelo en LM Studio bajo demanda (v1 REST, solo en loopback) si está instalado pero aún no cargado en memoria.
+ *  Deduplica cargas concurrentes por (origin, model) para evitar cargar varias instancias en VRAM a la vez. */
+async function ensureLMStudioModelLoaded(provider: ProviderConfig, model: string, deps: ProviderDeps, signal?: AbortSignal): Promise<void> {
+  if (!model) return
+  if (signal?.aborted) throw new AIError('cancelled', tr('Cancelado.', 'Cancelled.'), { code: 'cancelled' })
+  const origin = isLoopbackURL(provider.baseURL)
+  if (!origin) return
+  const key = `${origin}|${model}`
+  let task = lmstudioLoading.get(key)
+  if (!task) {
+    task = (async () => {
+      const d = resolveDeps(deps)
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (provider.secretRef) {
+        const secret = d.secrets.get(provider.secretRef)
+        if (secret) headers.Authorization = `Bearer ${secret.trim()}`
+      }
+      const probeCtl = new AbortController()
+      const probeTimer = setTimeout(() => probeCtl.abort(), 2000)
+      let needsLoad = false
+      try {
+        const res = await d.http.fetch(`${origin}/api/v1/models`, { method: 'GET', headers, signal: probeCtl.signal })
+        if (res.status < 200 || res.status >= 300) return
+        const json = tryParseJSON(await res.text()) as { models?: unknown } | undefined
+        if (!json || !Array.isArray(json.models)) return
+        const row = json.models.find((item) => item && typeof item === 'object' && (item as Record<string, unknown>).key === model) as Record<string, unknown> | undefined
+        if (!row) return
+        const instances = Array.isArray(row.loaded_instances) ? row.loaded_instances : []
+        needsLoad = instances.length === 0
+      } catch {
+        return
+      } finally {
+        clearTimeout(probeTimer)
+      }
+      if (!needsLoad) return
+      const loadCtl = new AbortController()
+      const loadTimer = setTimeout(() => loadCtl.abort(), 180_000)
+      try {
+        const res = await d.http.fetch(`${origin}/api/v1/models/load`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model }),
+          signal: loadCtl.signal
+        })
+        if (res.status >= 200 && res.status < 300) invalidateAvailability(provider.id)
+      } catch (err) {
+        log.warn(`IA: no se pudo cargar automáticamente «${model}» en LM Studio`, err)
+      } finally {
+        clearTimeout(loadTimer)
+      }
+    })().finally(() => {
+      if (lmstudioLoading.get(key) === task) lmstudioLoading.delete(key)
+    })
+    lmstudioLoading.set(key, task)
+  }
+  if (!signal) return task
+  let onAbort: (() => void) | undefined
+  try {
+    await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        onAbort = () => reject(new AIError('cancelled', tr('Cancelado.', 'Cancelled.'), { code: 'cancelled' }))
+        signal.addEventListener('abort', onAbort, { once: true })
+      })
+    ])
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort)
+  }
+}
+
+/** Envuelve `OpenAICompatibleModel` para LM Studio: si el modelo elegido está instalado pero descargado de memoria, lo carga primero. */
+function wrapLMStudioAutoLoad(inner: ChatModel, provider: ProviderConfig, deps: ProviderDeps): ChatModel {
+  return {
+    providerId: inner.providerId,
+    providerName: inner.providerName,
+    kind: inner.kind,
+    model: inner.model,
+    capabilities: inner.capabilities,
+    async complete(request: ChatRequest, options?: CompleteOptions): Promise<ChatResponse> {
+      await ensureLMStudioModelLoaded(provider, request.model || provider.model, deps, options?.signal)
+      return inner.complete(request, options)
+    }
+  }
+}
 
 /** ¿Responde un servidor local compatible con OpenAI? (GET /models, 1,5 s). */
 async function probeLocalServer(entry: ProviderEntry, deps: ProviderDeps): Promise<ProviderAvailability> {
@@ -266,10 +464,10 @@ async function probeLocalServer(entry: ProviderEntry, deps: ProviderDeps): Promi
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), 1500)
   try {
-    const headers: Record<string, string> = { Accept: 'application/json' }
-    if (entry.hasKey && entry.provider.secretRef) {
-      const key = resolveDeps(deps).secrets.get(entry.provider.secretRef)
-      if (key) headers.Authorization = `Bearer ${key.trim()}`
+    const headers = lmStudioHeaders(entry, deps)
+    if (entry.kind === 'lmstudio') {
+      const native = await probeLMStudioNative(entry, deps, headers, ctl.signal)
+      if (native) return native
     }
     const res = await http.fetch(url, { method: 'GET', headers, signal: ctl.signal })
     if (res.status === 401 || res.status === 403) {
@@ -325,11 +523,15 @@ async function probeEntry(e: ProviderEntry, deps: ProviderDeps, refresh: boolean
       return { available: false, reason: err instanceof Error ? err.message : String(err) }
     }
   }
+  const epoch = availabilityEpoch
   const pending = run()
   availabilityCache.set(key, { at: now, ttl: 0, pending })
   const value = await pending
-  const ttl = reg?.probeTTLms ?? (value.available ? 60_000 : 15_000)
-  availabilityCache.set(key, { at: Date.now(), ttl, value })
+  // Si se invalidó la caché mientras el sondeo estaba en vuelo, no guardamos el resultado obsoleto
+  if (epoch === availabilityEpoch) {
+    const ttl = reg?.probeTTLms ?? (value.available ? 60_000 : 15_000)
+    availabilityCache.set(key, { at: Date.now(), ttl, value })
+  }
   return value
 }
 
@@ -348,14 +550,16 @@ export async function listAvailableProviders(settings: AISettings = getSettings(
     const s: ProviderState = { ...e, available: a.available }
     if (a.reason && !a.available) s.availability = a.reason
     if (a.models) s.models = a.models
+    if (a.loadedModels) s.loadedModels = a.loadedModels
     return s
   }))
   return states.sort((a, b) => b.priority - a.priority)
 }
 
-/** El que se usaría en automático: el primero disponible por prioridad (el personalizado vacío nunca). */
+/** El que se usaría en automático: el primero disponible por prioridad (prefiere modelos ya cargados en memoria). */
 export function pickAutomatic(states: ProviderState[]): ProviderState | undefined {
-  return states.find((s) => s.available && s.enabled && s.supported)
+  const ready = states.filter((s) => s.available && s.enabled && s.supported)
+  return ready.find((s) => s.loadedModels === undefined || s.loadedModels.length > 0) ?? ready[0]
 }
 
 // MARK: Modelo activo
@@ -425,7 +629,8 @@ export async function createModelFor(state: ProviderEntry & { models?: string[] 
   const provider: ProviderConfig = { ...state.provider, model, ...(reasoning ? { reasoning } : {}) }
   const config: AIProviderConfig = { ...state.config, model, ...(reasoning ? { reasoning: reasoning as AIProviderConfig['reasoning'] } : {}) }
   const reg = registry.get(state.kind)
-  const base = reg ? reg.factory(config, { provider, deps }) : createAPIModel(provider, deps)
+  const rawBase = reg ? reg.factory(config, { provider, deps }) : createAPIModel(provider, deps)
+  const base = !reg && state.kind === 'lmstudio' ? wrapLMStudioAutoLoad(rawBase, provider, deps) : rawBase
   if (options.metered === false) return base
   const meter = options.meter
   return meteredModel(base, { id: state.id, kind: state.kind, label: state.label, baseURL: provider.baseURL, model }, meter ?? (() => costMeter()))

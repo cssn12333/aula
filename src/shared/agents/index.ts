@@ -236,3 +236,5 @@ export interface CodexLoginResult {
   /** La sesión quedó en la carpeta propia de Aula (no en ~/.codex). */
   managedHome: boolean
 }
+
+export * from './lmstudio'

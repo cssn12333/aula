@@ -7,9 +7,9 @@ import type { DiagramPrimitive, DiagramRenderSceneV1 } from '../../src/shared/fi
 import type { FigureRenderInput } from '../../src/shared/figuresRender'
 import { DIAGRAM_FIXTURES, EMPTY_DIAGRAM } from './diagram-fixtures'
 import { decodeDiagramFramePng, diagramHoverFramePixels } from './diagram-frame'
-import { compareDiagramPixels, type LiveDiagramGeometry } from './diagram-pixels'
+import { compareDiagramPixels } from './diagram-pixels'
 import { go, homeWithDemoCourse } from './helpers'
-import { captureDiagramReference, initializeDiagramReference, evaluateLiveElement, liveGeometry } from './diagram-reference'
+import { captureDiagramReference, initializeDiagramReference, evaluateLiveElement } from './diagram-reference'
 
 const PACK = 'exam-2-math112', SKILLS = ['reference-angles', 'degree-radian-conversion', 'arc-length-sector-area']
 interface Audit { id: number; shown: number; destroyed: boolean; defaultSession: boolean; calls: Array<{ method: string; input?: unknown; result?: unknown; error?: string }>; isolation?: unknown }

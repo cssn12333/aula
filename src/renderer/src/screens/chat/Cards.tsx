@@ -1,6 +1,6 @@
 // Tarjetas dentro de un mensaje de Aula: preguntas con opciones, permisos, el curso que se está creando, acciones, y los
 // cuestionarios y tarjetas que se resuelven ahí mismo (StudySetCards).
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'motion/react'
 import { AulaMark, Button, Card, CourseIcon, Icon, ProgressBar, TextField, cx, spring, toast } from '@renderer/design'
@@ -10,8 +10,9 @@ import { showLive, signInHere } from '@renderer/lib/live'
 import { useCourses } from '@renderer/lib/courses'
 import { navigate } from '@renderer/app/router'
 import { useCourseRun } from '../course/runs'
-import { StudySetCard } from './StudySetCards'
 import { courseCardStatus } from './courseCard'
+
+const StudySetCard = lazy(() => import('./StudySetCards').then((m) => ({ default: m.StudySetCard })))
 
 export function MessageCards({ cards, threadId, messageId, packId = null }: { cards: AssistantCard[]; threadId: string; messageId: string; packId?: string | null }) {
   return (
@@ -20,7 +21,9 @@ export function MessageCards({ cards, threadId, messageId, packId = null }: { ca
         // cada tarjeta entra subiendo un poco (las de una misma respuesta, escalonadas)
         <motion.div key={c.id} initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...spring.smooth, delay: Math.min(i, 3) * 0.06 }}>
           {(c.kind === 'quiz' || c.kind === 'flashcards') && c.studySet ? (
-            <StudySetCard card={c} threadId={threadId} messageId={messageId} packId={c.studySet.courseID ?? packId} />
+            <Suspense fallback={<div className="h-28 rounded-[16px] bg-sunken" />}>
+              <StudySetCard card={c} threadId={threadId} messageId={messageId} packId={c.studySet.courseID ?? packId} />
+            </Suspense>
           ) : (
             <CardView card={c} threadId={threadId} messageId={messageId} />
           )}

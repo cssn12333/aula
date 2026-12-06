@@ -3,7 +3,7 @@
 //
 // Seguridad del lector: nada se escribe fuera de la carpeta de destino («zip slip»: se rechazan rutas absolutas, «\» y «..»),
 // no se crean enlaces simbólicos y hay límites de entradas y de bytes descomprimidos (contra bombas zip).
-import { closeSync, createReadStream, createWriteStream, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
+import { closeSync, createReadStream, createWriteStream, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -11,6 +11,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import JSZip from 'jszip'
 import { tr } from '@shared/ai/i18n'
+import { renameOver } from '../fs'
 
 export interface ZipLimits {
   /** Nombres de Windows (por defecto, en Windows): «a:b» (flujo NTFS), «CON», «nul.txt», punto o espacio final → «_». */
@@ -70,7 +71,7 @@ export async function zipDirectory(directory: string, destination: string, inclu
   try {
     const out = zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'DEFLATE', compressionOptions: { level: 6 }, platform: 'UNIX' })
     await pipeline(out, createWriteStream(tmp))
-    renameSync(tmp, destination)
+    renameOver(tmp, destination)
   } catch (err) {
     try { rmSync(tmp, { force: true }) } catch { /* nada */ }
     throw err
@@ -273,9 +274,9 @@ function writeCapped(entry: JSZip.JSZipObject, target: string, cap: number): Pro
         if (settled) return
         settled = true
         try {
-          fsyncSync(fd)
+          try { fsyncSync(fd) } catch { /* sistemas de archivos sin fsync */ }
           closeSync(fd)
-          renameSync(tmp, target)
+          renameOver(tmp, target)
           resolve(size)
         } catch (err) {
           cleanup()

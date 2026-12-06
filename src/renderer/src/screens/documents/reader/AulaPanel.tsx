@@ -23,7 +23,7 @@ export function AulaPanel({ hasAI, onClose }: { hasAI: boolean | null; onClose: 
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = scroller.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
   }, [items.length, items[items.length - 1]?.text.length])
   const more: MenuItem[] = [{ label: t('aula.clear'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: clearAula }]
   return (
@@ -224,6 +224,7 @@ function AskField({ busy, onStop }: { busy: boolean; onStop: () => void }) {
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
           rows={1}
+          aria-label={t('aula.placeholder')}
           placeholder={t('aula.placeholder')}
           className="selectable max-h-[120px] min-h-[24px] flex-1 resize-none bg-transparent py-1 t-callout outline-none placeholder:text-text3"
         />

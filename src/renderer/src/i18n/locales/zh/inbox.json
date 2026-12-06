@@ -180,6 +180,8 @@
     "fixRetry": "立即重试",
     "fixBudget": "调整预算",
     "onMac": "请在电脑端的 Aula 中修复该问题。",
+    "onWin": "请在 Windows 电脑端的 Aula 中修复该问题。",
+    "onLinux": "请在 Linux 电脑端的 Aula 中修复该问题。",
     "onServer": "需要由 Aula 服务器的所有者在设置中处理。"
   },
   "automations": {

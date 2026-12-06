@@ -19,6 +19,9 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 final class Tailnet {
     interface Listener {
@@ -35,6 +38,9 @@ final class Tailnet {
 
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** Serializa arranque, parada y envío al proceso en segundo plano: nunca bloquea el hilo de la interfaz ni lanza dos procesos a la vez sobre stateDir. */
+    private final ExecutorService procExec = Executors.newSingleThreadExecutor();
+    private final Runnable retryRunnable = () -> { if (this.wanted) start(); };
     private volatile Process process;
     private OutputStream stdin;
     private Listener listener;
@@ -77,15 +83,28 @@ final class Tailnet {
         return f != null && host != null && host.equals(f.optString("host")) ? f : null;
     }
 
-    /** Arranca el proceso si no está en marcha. */
-    synchronized void start() {
+    /** Arranca el proceso si no está en marcha (serializado en segundo plano). */
+    void start() {
         wanted = true;
-        if (running()) return;
+        main.removeCallbacks(retryRunnable);
+        procExec.execute(this::startLocked);
+    }
+
+    private void startLocked() {
+        if (!wanted || running()) return;
         File binary = new File(context.getApplicationInfo().nativeLibraryDir, "libaulatsnet.so");
         File state = stateDir();
+        File cache = assetCacheDir();
         //noinspection ResultOfMethodCallIgnored
         state.mkdirs();
-        ProcessBuilder pb = new ProcessBuilder(binary.getAbsolutePath(), "--state-dir", state.getAbsolutePath(), "--hostname", "aula-android");
+        //noinspection ResultOfMethodCallIgnored
+        cache.mkdirs();
+        ProcessBuilder pb = new ProcessBuilder(
+            binary.getAbsolutePath(),
+            "--state-dir", state.getAbsolutePath(),
+            "--cache-dir", cache.getAbsolutePath(),
+            "--hostname", "aula-android"
+        );
         pb.environment().put("HOME", state.getAbsolutePath());
         pb.environment().put("TMPDIR", context.getCacheDir().getAbsolutePath());
         lastState = null;
@@ -119,41 +138,90 @@ final class Tailnet {
         return state;
     }
 
-    /** Para el proceso (al salir de la app): con la entrada cerrada termina limpio; si no, se le mata. */
-    synchronized void stop() {
+    private File assetCacheDir() {
+        return new File(context.getCacheDir(), "assets-cache");
+    }
+
+    /** Para el proceso esperando a que salga antes de permitir otro start() (evita dos procesos sobre stateDir). */
+    void stop() {
         wanted = false;
+        main.removeCallbacks(retryRunnable);
+        procExec.execute(this::stopLocked);
+    }
+
+    private void stopLocked() {
         Process p = process;
+        OutputStream in = stdin;
         process = null;
+        stdin = null;
         lastState = null;
         lastForwarding = null;
         if (p == null) return;
-        try { stdin.close(); } catch (IOException ignored) { }
-        main.postDelayed(() -> { if (p.isAlive()) p.destroy(); }, 3000);
+        if (in != null) {
+            try { in.close(); } catch (IOException ignored) { }
+        }
+        try {
+            if (!p.waitFor(2500, TimeUnit.MILLISECONDS)) {
+                p.destroy();
+                if (!p.waitFor(1000, TimeUnit.MILLISECONDS)) p.destroyForcibly();
+            }
+        } catch (InterruptedException e) {
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
     }
 
-    /** Pide un túnel hasta `host`. Devuelve si la orden llegó al proceso (no, si no está en marcha). */
+    /** Pide un túnel hasta `host`. Devuelve si se encoló la orden hacia un proceso vivo. */
     boolean connect(String host) {
-        return send("{\"cmd\":\"connect\",\"host\":" + JSONObject.quote(host) + "}");
+        if (!running()) return false;
+        sendAsync("{\"cmd\":\"connect\",\"host\":" + JSONObject.quote(host) + "}");
+        return true;
     }
 
     void refresh() {
-        send("{\"cmd\":\"refresh\"}");
+        sendAsync("{\"cmd\":\"refresh\"}");
     }
 
+    /**
+     * Cierra sesión de Tailscale: intenta avisar al control plane, para el proceso limpiamente, borra el estado local
+     * (garantiza cierre incluso sin red) y la caché de assets, y vuelve a arrancar para mostrar la pantalla de acceso.
+     */
     void logout() {
         lastForwarding = null;
-        send("{\"cmd\":\"logout\"}");
+        main.removeCallbacks(retryRunnable);
+        procExec.execute(() -> {
+            if (running()) {
+                writeLine("{\"cmd\":\"logout\"}");
+                try { Thread.sleep(1500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            stopLocked();
+            deleteRecursive(stateDir());
+            deleteRecursive(assetCacheDir());
+            wanted = true;
+            startLocked();
+        });
     }
 
-    private synchronized boolean send(String line) {
-        if (!running()) return false;
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] children = f.listFiles();
+        if (children != null) for (File c : children) deleteRecursive(c);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private void sendAsync(String line) {
+        procExec.execute(() -> writeLine(line));
+    }
+
+    private void writeLine(String line) {
+        OutputStream in = stdin;
+        if (!running() || in == null) return;
         try {
-            stdin.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-            stdin.flush();
-            return true;
+            in.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            in.flush();
         } catch (IOException e) {
             Log.w(TAG, "orden perdida", e);
-            return false;
         }
     }
 
@@ -207,7 +275,8 @@ final class Tailnet {
     private synchronized void retryLater() {
         restarts++;
         long wait = Math.min(60_000, 2000L << Math.min(restarts, 5));
-        main.postDelayed(() -> { if (wanted) start(); }, wait);
+        main.removeCallbacks(retryRunnable);
+        main.postDelayed(retryRunnable, wait);
     }
 
     private void deliver(JSONObject e) {

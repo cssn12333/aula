@@ -1,7 +1,6 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/newsreader';
-@import 'katex/dist/katex.min.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 /* Ventanas bajas (portátiles pequeños): lo flotante pasa a ocupar su sitio */
@@ -286,7 +285,7 @@ textarea,
 button {
   cursor: default;
 }
-input:focus-visible,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):focus-visible,
 textarea:focus-visible {
   outline: none;
 }
@@ -504,13 +503,22 @@ html.kb-open [data-compact-tabs] {
 }
 @utility material-menu {
   background: var(--menu);
-  backdrop-filter: blur(24px) saturate(160%);
   border: 0.5px solid var(--line);
   box-shadow: var(--e3);
 }
 
 /* Animaciones CSS mínimas (las demás con motion) */
 @keyframes aula-spin { to { transform: rotate(360deg); } }
+@keyframes aula-dab-pulse {
+  0% { opacity: 1; }
+  12.5% { opacity: 0.6; }
+  25% { opacity: 0.34; }
+  37.5%, 100% { opacity: 0.14; }
+}
+.aula-spinner-dab {
+  opacity: 0.14;
+  animation: aula-dab-pulse 0.88s steps(1, end) infinite;
+}
 @keyframes aula-shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
@@ -523,7 +531,7 @@ html.kb-open [data-compact-tabs] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  html:not(.motion-full) *, html:not(.motion-full) *::before, html:not(.motion-full) *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;

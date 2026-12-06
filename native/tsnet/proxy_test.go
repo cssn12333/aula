@@ -21,6 +21,7 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
+	"tailscale.com/types/views"
 )
 
 // fakeWhoIs returns a fixed identity and records the remote addrs it saw.
@@ -645,5 +646,79 @@ func TestRunningEventCarriesOwner(t *testing.T) {
 `
 	if buf.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
+	}
+}
+
+func TestOwnerGateRefusesSharedShareeAndLogoutRace(t *testing.T) {
+	g := &ownerGate{}
+	g.set(42, "alice@example.com")
+
+	if ok, why := g.allows(&apitype.WhoIsResponse{
+		Node:        &tailcfg.Node{Name: "shared.", User: 42, Sharer: 99},
+		UserProfile: &tailcfg.UserProfile{ID: 42, LoginName: "alice@example.com"},
+	}); ok || why != refuseOtherUser {
+		t.Errorf("shared node: allowed=%v why=%q", ok, why)
+	}
+	if ok, why := g.allows(&apitype.WhoIsResponse{
+		Node:        &tailcfg.Node{Name: "sharee.", User: 42, Hostinfo: (&tailcfg.Hostinfo{ShareeNode: true}).View()},
+		UserProfile: &tailcfg.UserProfile{ID: 42, LoginName: "alice@example.com"},
+	}); ok || why != refuseOtherUser {
+		t.Errorf("sharee node: allowed=%v why=%q", ok, why)
+	}
+	if ok, why := g.allows(&apitype.WhoIsResponse{
+		Node:        &tailcfg.Node{Name: "mismatch.", User: 7},
+		UserProfile: &tailcfg.UserProfile{ID: 42, LoginName: "alice@example.com"},
+	}); ok || why != refuseOtherUser {
+		t.Errorf("node.User mismatch: allowed=%v why=%q", ok, why)
+	}
+
+	g.beginLogout()
+	g.set(42, "alice@example.com") // must not reopen during logout
+	if id, _ := g.get(); id != 0 {
+		t.Errorf("owner reopened during logout: %v", id)
+	}
+	g.endLogout()
+	g.set(42, "alice@example.com")
+	if id, _ := g.get(); id != 42 {
+		t.Errorf("owner not restored after endLogout: %v", id)
+	}
+}
+
+func TestMonitorRefusesTaggedSelfNode(t *testing.T) {
+	tags := views.SliceOf([]string{"tag:server"})
+	fs := &fakeStatus{
+		st: ipnstate.Status{
+			BackendState: "Running",
+			Self:         &ipnstate.PeerStatus{DNSName: "aula-server.ts.net.", UserID: 42, Tags: &tags},
+			User:         map[tailcfg.UserID]tailcfg.UserProfile{42: {ID: 42, LoginName: "alice@example.com"}},
+			TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")},
+		},
+	}
+	var events []Event
+	owner := &ownerGate{}
+	m := &monitor{lc: fs, emit: func(e Event) { events = append(events, e) }, logf: t.Logf, hostname: "aula-server", port: 80, owner: owner}
+	m.refresh(context.Background())
+	if id, _ := owner.get(); id != 0 {
+		t.Errorf("tagged self opened ownerGate: %v", id)
+	}
+	if len(events) != 1 || events[0].Type != "error" || !strings.Contains(events[0].Message, "tagged") {
+		t.Errorf("events = %+v, want single tagged error", events)
+	}
+}
+
+func TestRefusalReporterBoundsMap(t *testing.T) {
+	r := &refusalReporter{emit: func(Event) {}}
+	for i := 0; i < 400; i++ {
+		who := &apitype.WhoIsResponse{
+			Node:        &tailcfg.Node{Name: fmt.Sprintf("peer-%d.ts.net.", i)},
+			UserProfile: &tailcfg.UserProfile{ID: tailcfg.UserID(i + 1), LoginName: fmt.Sprintf("u%d@example.com", i)},
+		}
+		r.note(who, refuseOtherUser)
+	}
+	r.mu.Lock()
+	n := len(r.last)
+	r.mu.Unlock()
+	if n > 256 {
+		t.Errorf("refusalReporter map grew unbounded: %d", n)
 	}
 }

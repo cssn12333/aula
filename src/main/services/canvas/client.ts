@@ -202,9 +202,9 @@ export class CanvasClient {
       if (isRedirect(status)) {
         const next = nextHop(current, res.headers.get('location'))
         if (!next || redirects >= 5) throw new CanvasError('canvas_unexpected', tr('Canvas devolvió una redirección no válida.', 'Canvas sent an invalid redirect.'))
-        const nextHost = new URL(next).hostname.toLowerCase()
-        // fuera de Canvas casi siempre es el SSO de la institución: sin sesión (y el token nunca sale del servidor)
-        if (nextHost !== this.host || isLoginURL(next, 'canvas')) {
+        const nextURL = new URL(next)
+        // exigir el mismo origen completo (protocolo, servidor y puerto): evita degradar HTTPS→HTTP o filtrar credenciales a otro puerto/SSO
+        if (nextURL.origin !== this.origin || isLoginURL(next, 'canvas')) {
           throw this.tokenMode
             ? new CanvasError('canvas_token_invalid', tr('Canvas pidió iniciar sesión con el token: revisa el token o usa la sesión.', 'Canvas asked to sign in with the token: check the token or use your session.'))
             : new CanvasError('needs_sign_in', tr('Tu sesión de Canvas se cerró: inicia sesión de nuevo.', 'Your Canvas session ended: sign in again.'))
@@ -419,8 +419,13 @@ export class CanvasClient {
       if (isRedirect(res.status)) {
         const next = nextHop(current, res.headers.get('location'))
         if (!next) break
+        const prevURL = new URL(current)
+        const nextURL = new URL(next)
+        if (prevURL.protocol === 'https:' && nextURL.protocol !== 'https:') {
+          throw new CanvasError('canvas_unexpected', tr('Canvas redirigió la descarga a una conexión sin cifrar.', 'Canvas redirected the download to an unencrypted connection.'))
+        }
         if (isLoginURL(next, 'canvas')) throw new CanvasError('needs_sign_in', tr('Tu sesión de Canvas se cerró: inicia sesión de nuevo.', 'Your Canvas session ended: sign in again.'))
-        if (new URL(next).hostname.toLowerCase() !== this.host) withToken = false
+        if (nextURL.origin !== this.origin) withToken = false
         current = next
         continue
       }

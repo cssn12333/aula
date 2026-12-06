@@ -52,6 +52,7 @@ struct RootView: View {
         let model = model
         return WebEvents(
             failed: { Task { await model.webFailed() } },
+            didPaint: { model.webDidPaint() },
             switchAula: { model.chooseAnother() },
             look: { look, systemDark in model.pageLook(look, systemDark: systemDark) },
             licenses: { model.showingLicenses = true },
@@ -66,7 +67,10 @@ struct RootView: View {
     }
 
     private var isReady: Bool {
-        readyBase != nil
+        #if DEBUG
+        if StoreShots.on { return readyBase != nil }
+        #endif
+        return readyBase != nil && model.webLoaded
     }
 }
 
@@ -79,42 +83,49 @@ struct ConnectView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 12)
-            Image(art)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: sizeClass == .regular ? 360 : 280)
-                .id(art)
-                .transition(.opacity)
-                .accessibilityHidden(true)
-            content
-                .padding(.top, 2)
-                .frame(maxWidth: 460)
-            if model.hasDemo {
-                // sin Mac a mano (o antes de instalar nada): Aula de verdad, con un curso de ejemplo
-                Button(Texts.demoAction) { Task { await model.startDemo() } }
-                    .buttonStyle(QuietButton())
-                    .padding(.top, 16)
+        GeometryReader { geo in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 12)
+                    Image(art)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: sizeClass == .regular ? 360 : 280)
+                        .id(art)
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                    content
+                        .padding(.top, 2)
+                        .frame(maxWidth: 460)
+                    if model.hasDemo {
+                        // sin Mac a mano (o antes de instalar nada): Aula de verdad, con un curso de ejemplo
+                        Button(Texts.demoAction) { Task { await model.startDemo() } }
+                            .buttonStyle(QuietButton())
+                            .padding(.top, 16)
+                    }
+                    Spacer(minLength: 20)
+                    Steps(current: step)
+                        .frame(maxWidth: 420)
+                        .padding(.bottom, 14)
+                    if canSignOut {
+                        Button(Texts.signOut) { model.askingSignOut = true }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 8)
+                    } else {
+                        // quien llega sin Aula en el Mac: dónde se descarga
+                        Button(Texts.macLink) { model.showingMacInfo = true }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.bottom, 8)
+                    }
+                    LegalLinks(model: model)
+                        .padding(.bottom, 12)
+                }
+                .padding(.horizontal, 28)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
-            Spacer(minLength: 20)
-            Steps(current: step)
-                .frame(maxWidth: 420)
-                .padding(.bottom, 14)
-            if canSignOut {
-                Button(Texts.signOut) { model.askingSignOut = true }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
-            } else {
-                // quien llega sin Aula en el Mac: dónde se descarga
-                Button(Texts.macLink) { model.showingMacInfo = true }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.bottom, 8)
-            }
-            LegalLinks(model: model)
-                .padding(.bottom, 12)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .sheet(isPresented: Binding(get: { model.showingMacInfo }, set: { model.showingMacInfo = $0 })) {
             MacInfo { model.showingMacInfo = false }
@@ -127,7 +138,6 @@ struct ConnectView: View {
             }
         }
         #endif
-        .padding(.horizontal, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: art)
         .confirmationDialog(Texts.signOut, isPresented: Binding(get: { model.askingSignOut }, set: { model.askingSignOut = $0 }), titleVisibility: .visible) {

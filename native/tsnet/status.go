@@ -168,6 +168,18 @@ func (m *monitor) refresh(ctx context.Context) {
 				hostname = st.Self.HostName
 			}
 		}
+		if st.Self != nil && st.Self.Tags != nil && st.Self.Tags.Len() > 0 {
+			if m.owner != nil {
+				m.owner.set(0, "")
+			}
+			m.lastRunningKey = ""
+			const taggedMsg = "tagged Tailscale nodes are not supported; sign in with a user account"
+			if m.lastErr != taggedMsg {
+				m.lastErr = taggedMsg
+				m.emit(Event{Type: "error", Message: taggedMsg})
+			}
+			return
+		}
 		user := ""
 		if st.Self != nil && !st.Self.UserID.IsZero() {
 			if up, ok := st.User[st.Self.UserID]; ok {
@@ -216,6 +228,7 @@ func (m *monitor) refresh(ctx context.Context) {
 // if the watcher fails (e.g. during backend restarts).
 func watchBus(lc *local.Client, logf func(string, ...any)) func(ctx context.Context, poke chan<- struct{}, urls chan<- string, errs chan<- string) {
 	return func(ctx context.Context, poke chan<- struct{}, urls chan<- string, errs chan<- string) {
+		backoff := time.Second
 		for ctx.Err() == nil {
 			w, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
 			if err != nil {
@@ -225,10 +238,14 @@ func watchBus(lc *local.Client, logf func(string, ...any)) func(ctx context.Cont
 				select {
 				case <-ctx.Done():
 					return
-				case <-time.After(time.Second):
+				case <-time.After(backoff):
+				}
+				if backoff < 15*time.Second {
+					backoff = min(backoff*2, 15*time.Second)
 				}
 				continue
 			}
+			gotEvent := false
 			for {
 				n, err := w.Next()
 				if err != nil {
@@ -237,6 +254,8 @@ func watchBus(lc *local.Client, logf func(string, ...any)) func(ctx context.Cont
 					}
 					break
 				}
+				gotEvent = true
+				backoff = time.Second
 				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 					select {
 					case urls <- *n.BrowseToURL:
@@ -257,6 +276,16 @@ func watchBus(lc *local.Client, logf func(string, ...any)) func(ctx context.Cont
 				}
 			}
 			w.Close()
+			if !gotEvent && ctx.Err() == nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(backoff):
+				}
+				if backoff < 15*time.Second {
+					backoff = min(backoff*2, 15*time.Second)
+				}
+			}
 		}
 	}
 }

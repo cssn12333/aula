@@ -171,6 +171,7 @@ export function codexLogin(executable: string, options: CodexLoginOptions = {}):
     }, Math.max(50, timeoutMs))
     const onAbort = (): void => proc.terminate(1000)
     signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
     const pump = async (stream: NodeJS.ReadableStream): Promise<void> => {
       const buffer = new LineBuffer()
       try {

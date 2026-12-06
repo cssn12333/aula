@@ -50,11 +50,14 @@ class RemoteAccess {
   private readonly adminToken = this.headless ? randomBytes(32).toString('base64url') : ''
   private readonly devices = new DeviceRegistry(join(this.dir, 'devices.json'))
   // fuera de la carpeta de datos: de ahí dentro Aula solo acepta materiales de Packs/ y Documents/
-  private readonly uploads = new UploadStore(join(app.getPath('temp'), 'Aula Uploads'), { grant: (path) => userFiles.grant(path) })
+  private readonly uploads = new UploadStore(join(app.getPath('temp'), 'Aula Uploads'), {
+    grant: (path, deviceId) => userFiles.grant(path, deviceId),
+    revoke: (deviceId) => userFiles.revokeScope(deviceId)
+  })
   private readonly server = new RemoteServer({
     devices: this.devices, uploads: this.uploads, rendererRoot: rendererRoot(), icon: join(__dirname, '../../resources/icon.png'), language: () => aiLocale(), version: app.getVersion(), proxyKey: this.proxyKey,
     cookieName: `aula_device_${installId(this.dir)}`,
-    host: this.headless ? 'server' : process.platform === 'win32' ? 'windows' : 'mac',
+    host: this.headless ? 'server' : process.platform === 'win32' ? 'windows' : process.platform === 'linux' ? 'linux' : 'mac',
     // el aviso de la IA de terceros en los dispositivos (guía 5.1.2(i))
     aiRecipients: () => currentAIRecipients(),
     ...(this.headless ? { admin: { token: this.adminToken, status: () => this.status(), link: (owner: boolean) => this.consoleLink(owner) } } : {}),
@@ -70,39 +73,62 @@ class RemoteAccess {
   private told = ''
   private knownDevices = new Set<string>()
   private ownerTimer: ReturnType<typeof setInterval> | null = null
+  private sweepTimer: ReturnType<typeof setInterval> | null = null
+  private lifecycle: Promise<void> = Promise.resolve()
+  private shuttingDown = false
   /** Ya se contó en la consola que no se dan más códigos de propietario solos (demasiados intentos fallidos). */
   private toldOwnerBlocked = false
 
-  /** Al arrancar Aula: si estaba encendido, vuelve a encenderse. Como servidor, siempre. */
-  async init(): Promise<void> {
-    if (this.headless) {
-      say(tr(`Aula ${app.getVersion()} como servidor, sin ventana · datos en ${paths.root()}`, `Aula ${app.getVersion()} running as a server, without a window · data in ${paths.root()}`))
-      for (const d of this.devices.list()) this.knownDevices.add(d.id)
-      await this.setEnabled(true)
-      if (!this.tailnet.available) say(tr(`Falta el componente de Tailscale (${tailnetBinaryName()}): los dispositivos no podrán llegar.`, `The Tailscale component (${tailnetBinaryName()}) is missing: devices will not be able to reach this server.`))
-      // sin propietario todavía: se abre un código de propietario (y otro cuando caduque) hasta que alguien lo use, salvo
-      // tras demasiados intentos fallidos (remote/devices.ts): entonces se pide en la consola
-      this.offerOwnerCode()
-      this.ownerTimer = setInterval(() => this.offerOwnerCode(), 30_000)
-      this.ownerTimer.unref?.()
-      return
-    }
-    try {
-      const raw = JSON.parse(readFileSync(join(this.dir, 'state.json'), 'utf8')) as { enabled?: unknown }
-      if (raw.enabled === true) await this.setEnabled(true)
-    } catch { /* primera vez: apagado */ }
+  /** Serializa init / setEnabled / shutdown para que dos cambios concurrentes no desincronicen servidor ni Tailscale. */
+  private runSerialized<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.lifecycle.then(fn, fn)
+    this.lifecycle = next.then(() => undefined, () => undefined)
+    return next
   }
 
-  async setEnabled(on: boolean): Promise<RemoteStatus> {
+  /** Al arrancar Aula: si estaba encendido, vuelve a encenderse. Como servidor, siempre. */
+  init(): Promise<void> {
+    return this.runSerialized(async () => {
+      if (this.shuttingDown) return
+      if (this.headless) {
+        say(tr(`Aula ${app.getVersion()} como servidor, sin ventana · datos en ${paths.root()}`, `Aula ${app.getVersion()} running as a server, without a window · data in ${paths.root()}`))
+        for (const d of this.devices.list()) this.knownDevices.add(d.id)
+        await this.applyEnabled(true)
+        if (!this.tailnet.available) say(tr(`Falta el componente de Tailscale (${tailnetBinaryName()}): los dispositivos no podrán llegar.`, `The Tailscale component (${tailnetBinaryName()}) is missing: devices will not be able to reach this server.`))
+        // sin propietario todavía: se abre un código de propietario (y otro cuando caduque) hasta que alguien lo use, salvo
+        // tras demasiados intentos fallidos (remote/devices.ts): entonces se pide en la consola
+        this.offerOwnerCode()
+        this.ownerTimer = setInterval(() => this.offerOwnerCode(), 30_000)
+        this.ownerTimer.unref?.()
+        return
+      }
+      try {
+        const raw = JSON.parse(readFileSync(join(this.dir, 'state.json'), 'utf8')) as { enabled?: unknown }
+        if (raw.enabled === true) await this.applyEnabled(true)
+      } catch { /* primera vez: apagado */ }
+    })
+  }
+
+  setEnabled(on: boolean): Promise<RemoteStatus> {
+    return this.runSerialized(() => this.applyEnabled(on))
+  }
+
+  private async applyEnabled(on: boolean): Promise<RemoteStatus> {
+    if (this.shuttingDown) return this.status()
     // un servidor sin ventana no se queda sin acceso: sería dejar fuera a todos sus dispositivos
     if (this.headless && !on) return this.status()
     if (on && !this.enabled) {
       this.uploads.sweep()
+      if (!this.sweepTimer) {
+        this.sweepTimer = setInterval(() => this.uploads.sweep(), 6 * 3_600_000)
+        this.sweepTimer.unref?.()
+      }
       const port = await this.server.start()
       if (this.headless) this.writeAdmin(port)
       this.tailnet.start(port)
     } else if (!on && this.enabled) {
-      this.tailnet.stop()
+      if (this.sweepTimer) { clearInterval(this.sweepTimer); this.sweepTimer = null }
+      await this.tailnet.stopAndWait(2500)
       this.devices.cancelPairing()
       this.pairing = undefined
       await this.server.stop()
@@ -137,6 +163,13 @@ class RemoteAccess {
     this.server.disconnect(id)
     this.knownDevices.delete(id)
     this.uploads.sweep(Date.now(), id)
+    return this.changed()
+  }
+
+  setDevicePermissions(id: string, perms: { manageAI: boolean }): RemoteStatus {
+    if (this.devices.setManageAI(id, perms.manageAI)) {
+      this.server.notifyDevice(id, 'remote.permissions', { manageAI: perms.manageAI })
+    }
     return this.changed()
   }
 
@@ -247,11 +280,15 @@ class RemoteAccess {
     } catch (err) { log.warn('[servidor] no se pudo escribir la consola', err) }
   }
 
-  async shutdown(): Promise<void> {
+  shutdown(): Promise<void> {
+    this.shuttingDown = true
     if (this.ownerTimer) { clearInterval(this.ownerTimer); this.ownerTimer = null }
-    this.tailnet.stop()
-    await this.server.stop().catch(() => undefined)
+    if (this.sweepTimer) { clearInterval(this.sweepTimer); this.sweepTimer = null }
+    // Retirar admin.json de forma síncrona al inicio para no dejar puerto/token obsoletos si Electron sale pronto
     if (this.headless) { try { rmSync(join(this.dir, 'admin.json'), { force: true }) } catch { /* nada */ } }
+    return this.runSerialized(async () => {
+      await Promise.allSettled([this.tailnet.stopAndWait(4500), this.server.stop()])
+    })
   }
 
   /** Garantiza en `will-quit` que ningún proceso auxiliar de Tailscale siga abierto (bloqueo de .exe en Windows). */
@@ -262,7 +299,7 @@ class RemoteAccess {
 
 /** El dispositivo sin la marca de propietario. */
 function withoutOwner(d: RemoteDeviceView): RemoteDeviceView {
-  return { id: d.id, name: d.name, platform: d.platform, created: d.created, lastSeen: d.lastSeen }
+  return { id: d.id, name: d.name, platform: d.platform, created: d.created, lastSeen: d.lastSeen, ...(d.manageAI ? { manageAI: true } : {}) }
 }
 
 /** El componente de Tailscale: dentro de la app empaquetada o, en desarrollo, donde lo deja `native/tsnet/build.sh`. */

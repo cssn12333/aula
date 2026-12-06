@@ -15,37 +15,48 @@ import { useInboxUI } from './state'
 
 export function InboxList({ entries, items, chatLinked }: { entries: InboxEntry[]; items: AutomationItemView[]; chatLinked: boolean }) {
   const { t } = useTranslation('inbox')
-  const ui = useInboxUI()
-  const now = Date.now()
-  const visible = useMemo(() => visibleEntries(entries, { view: ui.view, filter: ui.filter, query: ui.query, now }), [entries, ui.view, ui.filter, ui.query, now])
+  const view = useInboxUI((s) => s.view)
+  const filter = useInboxUI((s) => s.filter)
+  const query = useInboxUI((s) => s.query)
+  const byKind = useInboxUI((s) => s.byKind)
+  const selected = useInboxUI((s) => s.selected)
+  const expanded = useInboxUI((s) => s.expanded)
+  const setUI = useInboxUI((s) => s.set)
+  // Marca de tiempo estable (se actualiza cada minuto) para que useMemo no se invalide en cada render
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(id)
+  }, [])
+  const visible = useMemo(() => visibleEntries(entries, { view, filter, query, now }), [entries, view, filter, query, now])
   const groups = useMemo(() => {
-    if (ui.byKind) return groupByKind(visible).map((g) => ({ key: g.kind as string, title: t(`kinds.${g.kind}`), entries: g.entries, needs: false }))
+    if (byKind) return groupByKind(visible).map((g) => ({ key: g.kind as string, title: t(`kinds.${g.kind}`), entries: g.entries, needs: false }))
     // en lo abierto, sin filtros ni búsqueda: arriba lo que pide algo de ti; debajo, lo demás por días
-    const split = ui.view === 'open' && ui.filter === 'all' && !ui.query
+    const split = view === 'open' && filter === 'all' && !query
     const needs = split ? visible.filter(needsYou) : []
     const rest = split ? visible.filter((e) => !needsYou(e)) : visible
     const byDay = groupByDay(rest, now).map((g) => ({ key: g.section as string, title: t(`sections.${g.section}`), entries: g.entries, needs: false }))
     return needs.length ? [{ key: 'needsYou', title: t('sections.needsYou'), entries: needs, needs: true }, ...byDay] : byDay
-  }, [visible, ui.byKind, ui.view, ui.filter, ui.query, now, t])
-  const order = groups.flatMap((g) => g.entries.map((e) => e.id))
+  }, [visible, byKind, view, filter, query, now, t])
+  const order = useMemo(() => groups.flatMap((g) => g.entries.map((e) => e.id)), [groups])
   const listRef = useRef<HTMLDivElement>(null)
 
   // la novedad que pidió abrir una notificación: a la vista
   useEffect(() => {
-    if (!ui.selected) return
-    const el = document.getElementById(`entry-${ui.selected}`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [ui.selected])
+    if (!selected) return
+    const el = document.getElementById(`entry-${selected}`)
+    el?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
+  }, [selected])
 
   const toggle = (e: InboxEntry) => {
-    const open = ui.expanded === e.id
-    ui.set({ selected: e.id, expanded: open ? null : e.id })
+    const open = expanded === e.id
+    setUI({ selected: e.id, expanded: open ? null : e.id })
     if (!e.read && !open) inboxOps.markRead([e.id])
   }
 
   const onKey = (ev: KeyboardEvent<HTMLDivElement>) => {
     if ((ev.target as HTMLElement).closest('input, textarea, [role="menu"]')) return
-    const i = ui.selected ? order.indexOf(ui.selected) : -1
+    const i = selected ? order.indexOf(selected) : -1
     const cur = i >= 0 ? visible.find((x) => x.id === order[i]) : undefined
     const after = i >= 0 ? order[i + 1] ?? order[i - 1] ?? null : null
     switch (ev.key) {
@@ -53,25 +64,25 @@ export function InboxList({ entries, items, chatLinked }: { entries: InboxEntry[
         if (!order.length) return
         ev.preventDefault()
         const next = ev.key === 'ArrowDown' ? Math.min(order.length - 1, i + 1) : Math.max(0, (i < 0 ? order.length : i) - 1)
-        ui.set({ selected: order[next] })
+        setUI({ selected: order[next] })
         return
       }
       case 'Enter':
         if (cur) { ev.preventDefault(); toggle(cur) }
         return
       case 'e': case 'E':
-        if (cur) { inboxOps.archive([cur.id], !cur.archived); ui.set({ selected: after }) }
+        if (cur) { inboxOps.archive([cur.id], !cur.archived); setUI({ selected: after }) }
         return
       case 'u': case 'U':
         if (cur) inboxOps.markRead([cur.id], !cur.read)
         return
       case 'h': case 'H':
-        if (cur) { inboxOps.snooze([cur.id], Date.now() + 3_600_000); ui.set({ selected: after }) }
+        if (cur) { inboxOps.snooze([cur.id], Date.now() + 3_600_000); setUI({ selected: after }) }
         return
     }
   }
 
-  if (!visible.length) return <InboxEmpty filtered={ui.filter !== 'all' || !!ui.query} />
+  if (!visible.length) return <InboxEmpty filtered={filter !== 'all' || !!query} />
 
   return (
     <div ref={listRef} tabIndex={0} onKeyDown={onKey} className="flex flex-col gap-5 outline-none" aria-label={t('title')}>
@@ -85,7 +96,7 @@ export function InboxList({ entries, items, chatLinked }: { entries: InboxEntry[
             </h3>
             <Card padded={false} className="overflow-hidden">
               {g.entries.map((e, i) => (
-                <EntryRow key={e.id} entry={e} index={i} items={items} chatLinked={chatLinked} selected={ui.selected === e.id} expanded={ui.expanded === e.id} onToggle={() => toggle(e)} />
+                <EntryRow key={e.id} entry={e} index={i} items={items} chatLinked={chatLinked} selected={selected === e.id} expanded={expanded === e.id} onToggle={() => toggle(e)} />
               ))}
             </Card>
           </motion.section>

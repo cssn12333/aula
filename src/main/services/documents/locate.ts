@@ -2,7 +2,7 @@
 // importado) puede salir de la carpeta de datos de Aula. Los materiales de un curso viven en `Packs/<curso>/sources/<id>/`,
 // los importados en `<datos>/Documents/sources/<id>/` y los documentos que creó Aula en `Packs/<curso>/documents/`.
 import { mediaKindForExtension } from '../media/formats'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { Hashing, IDs } from '@engine/base/ids'
 import type { DocumentMode, DocumentRef, SavedDocument } from '@shared/documents'
@@ -10,6 +10,8 @@ import { docKey } from '@shared/documents'
 import type { Pack, SourceMeta } from '@shared/schema'
 import { decodeSourceMeta } from '@shared/schema'
 import { AulaError } from '../errors'
+import { backupPath, readWithBackup } from '../fs'
+import { log } from '../log'
 import { tr } from '@shared/ai/i18n'
 import { paths } from '../paths'
 import { getLibrary, SafePath, type PackStore } from '../store'
@@ -47,15 +49,31 @@ export function importsIndexPath(): string {
   return join(documentsRoot(), 'library.json')
 }
 
+function parseImportsJSON(text: string): SourceMeta[] {
+  const raw = JSON.parse(text) as { items?: unknown }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('library.json no es un objeto')
+  if (!Array.isArray(raw.items)) return []
+  return raw.items.flatMap((x) => { const m = decodeSourceMeta(x); return m && SafePath.isComponent(m.id) ? [m] : [] })
+}
+
 /** Los archivos importados en Documentos (`<datos>/Documents/library.json`, mismo formato que `pack.json → sources[]`). */
 export function loadImports(): SourceMeta[] {
-  try {
-    const raw = JSON.parse(readFileSync(importsIndexPath(), 'utf8')) as { items?: unknown }
-    if (!Array.isArray(raw.items)) return []
-    return raw.items.flatMap((x) => { const m = decodeSourceMeta(x); return m && SafePath.isComponent(m.id) ? [m] : [] })
-  } catch {
-    return []
+  const file = importsIndexPath()
+  if (!existsSync(file) && !existsSync(backupPath(file))) return []
+  const res = readWithBackup(file, parseImportsJSON)
+  if (res?.fromBackup) log.warn('[documents] library.json estaba dañado; recuperado desde .bak')
+  return res?.value ?? []
+}
+
+/** Lectura estricta para escritura: si `library.json` existe pero está ilegible sin `.bak`, falla en vez de vaciar el índice. */
+export function loadImportsForWrite(): SourceMeta[] {
+  const file = importsIndexPath()
+  if (!existsSync(file) && !existsSync(backupPath(file))) return []
+  const res = readWithBackup(file, parseImportsJSON)
+  if (!res) {
+    throw new AulaError('corrupt', tr('El índice de documentos no se puede leer ahora; no se sobrescribirá para proteger tus archivos.', 'The documents index cannot be read right now; it will not be overwritten to protect your files.'))
   }
+  return res.value
 }
 
 /** Cómo se lee un archivo según su extensión (y si existe). */

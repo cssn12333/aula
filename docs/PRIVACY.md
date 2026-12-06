@@ -26,9 +26,9 @@ iPhone and iPad app.
 - **Keys and sessions.** API keys, study-platform sessions and private calendar links are encrypted with your system's
   keychain and never leave the app's main process.
 
-## Aula for iPhone and iPad
+## Aula for iPhone, iPad and Android
 
-The app is a window to the Aula on your own Mac. It has no content of its own except an example course for the demo.
+The app is a window to the Aula on your own computer (Mac, Windows or Linux) or server. It has no content of its own except an example course for the demo.
 
 - **No account in the app, and nothing reaches Luum Labs.** The app itself does not ask for your name or email (only
   Tailscale's sign-in does, below), has no ads, analytics or tracking, and sends nothing to Luum Labs.
@@ -105,9 +105,9 @@ escritorio ni en la de iPhone y iPad.
 - **Claves y sesiones.** Las claves de API, las sesiones de tus plataformas y los enlaces privados de calendario se
   cifran con el llavero del sistema y nunca salen del proceso principal de la app.
 
-### Aula para iPhone y iPad
+### Aula para iPhone, iPad y Android
 
-La app es la ventana a la Aula de tu propio Mac. No tiene contenido propio salvo un curso de ejemplo para la
+La app es la ventana a la Aula de tu propio ordenador (Mac, Windows o Linux) o servidor. No tiene contenido propio salvo un curso de ejemplo para la
 demostración.
 
 - **Sin cuenta en la app, y nada llega a Luum Labs.** La app en sí no pide tu nombre ni tu correo (solo lo pide el

@@ -34,16 +34,30 @@ describe('createDestinationGuard', () => {
     const g = createDestinationGuard({ resolver })
     expect(await g.check('http://192.168.1.1/', true)).toBeNull()
   })
-  it('recuerda el veredicto un rato y luego vuelve a resolver', async () => {
+  it('recuerda los bloqueos un rato y nunca cachea veredictos positivos (anti DNS-rebinding)', async () => {
     let now = 0
     let calls = 0
-    const g = createDestinationGuard({ resolver: async (h) => { calls++; return resolver(h) }, ttlMs: 1000, now: () => now })
-    await g.check('https://evil.example/a', false)
-    await g.check('https://evil.example/b', false)
+    let evilIps = ['93.184.216.34']
+    const g = createDestinationGuard({
+      resolver: async (h) => {
+        calls++
+        if (h === 'evil.example') return evilIps
+        return resolver(h)
+      },
+      ttlMs: 1000,
+      now: () => now
+    })
+    // Los bloqueos sí se cachean durante ttlMs
+    expect(await g.check('https://metadata.example/a', false)).not.toBeNull()
+    expect(await g.check('https://metadata.example/b', false)).not.toBeNull()
     expect(calls).toBe(1)
     now = 2000
-    await g.check('https://evil.example/c', false)
+    expect(await g.check('https://metadata.example/c', false)).not.toBeNull()
     expect(calls).toBe(2)
+    // Un destino permitido nunca se cachea: si cambia a 127.0.0.1 en el siguiente salto (DNS rebinding), se bloquea al instante
+    expect(await g.check('https://evil.example/a', false)).toBeNull()
+    evilIps = ['127.0.0.1']
+    expect(await g.check('https://evil.example/b', false)).not.toBeNull()
   })
 })
 

@@ -283,6 +283,25 @@ describe('pipeline aislado de figuras', () => {
     await expect(renderDrawingPng({ jobId: 'one', scene: scene() }, new Owner())).rejects.toMatchObject({ code: 'render_failed' })
     expect(state.windows).toHaveLength(0)
   })
+  it('tolera limpiezas de sesión de más de 1 s sin envenenar la partición', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let started!: () => void
+      const cleanupStarted = new Promise<void>(resolve => { started = resolve })
+      state.cleanup.mockImplementationOnce(() => {
+        started()
+        return new Promise<undefined>(resolve => { setTimeout(() => resolve(undefined), 1500) })
+      })
+      const { renderChartPng } = await import('./figure-render')
+      const first = renderChartPng({ jobId: 'slow-clear', scene: chartSceneFixture() }, new Owner())
+      await cleanupStarted
+      await vi.advanceTimersByTimeAsync(1600)
+      await expect(first).resolves.toMatchObject({ width: 200, height: 160 })
+      await expect(renderChartPng({ jobId: 'after-slow-clear', scene: chartSceneFixture() }, new Owner())).resolves.toMatchObject({ width: 200, height: 160 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('el servidor de desarrollo no se convierte en una excepción de red', async () => {
     vi.stubEnv('ELECTRON_RENDERER_URL', 'http://localhost:5173')
     const { renderDrawingPng } = await import('./figure-render')

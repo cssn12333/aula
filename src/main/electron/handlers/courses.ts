@@ -13,7 +13,7 @@ import { userFiles } from '@main/services/userFiles'
 import { log } from '@main/services/log'
 import { uiLanguage } from '@main/services/settings/uiLanguage'
 import {
-  getLibrary, HistoryError, ImportCancelled, installSampleCourses, LibraryError, migrateWelcomeTone, LockTimeoutError, notifyCourseChanged, onCourseChanged, PackZipError,
+  getLibrary, HistoryError, ImportCancelled, installSampleCourses, LibraryError, migrateWelcomeTone, LockTimeoutError, notifyCourseChanged, onCourseChanged, onProgressChanged, PackZipError,
   SafePath, startCourseWatcher, groupCourseIDs, type DuplicateChoice, type PackStore
 } from '@main/services/store'
 import { emit, handle, type RpcContext } from '../rpc'
@@ -46,6 +46,7 @@ export function register(): void {
     log.warn('No se pudieron instalar los cursos de ejemplo', err)
   }
   onCourseChanged((packId) => emit('courses.changed', { packId }))
+  onProgressChanged((packId) => emit('progress.changed', { packId }))
   startCourseWatcher()
 
   handle('courses.list', () => getLibrary().listPacks())
@@ -113,7 +114,7 @@ export function register(): void {
     if (path !== undefined) {
       if (!isAbsolute(path) || !PACK_EXTENSIONS.includes(extname(path).slice(1).toLowerCase())) throw invalidArgs(tr('Elige un archivo .aulapack', 'Choose an .aulapack file'))
       if (!existsSync(path) || !statSync(path).isFile()) throw new AulaError('not_found', tr('Ese archivo no existe', 'That file doesn’t exist'))
-      userFiles.check([path]) // solo uno que soltó o eligió el estudiante
+      userFiles.check([path], ctx.remote?.deviceId) // solo uno que soltó o eligió el estudiante
     } else {
       const opts: OpenDialogOptions = {
         title: words().importTitle, properties: ['openFile'],

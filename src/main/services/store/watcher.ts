@@ -15,12 +15,20 @@ export function isNoise(rel: string): boolean {
   return !parts.length || parts.some((p) => p.startsWith('.')) || rel.endsWith('.tmp') || rel.endsWith('.lock')
 }
 
+/** ¿El cambio toca únicamente `progress.json` (no el contenido del curso)? */
+export function isProgressRel(rel: string): boolean {
+  const parts = rel.split(/[\\/]/).filter(Boolean)
+  return parts.length === 2 && parts[1] === 'progress.json'
+}
+
 /**
  * Llama a `onChange(packId)` (como mucho una vez por curso cada `debounceMs`) cuando algo cambia dentro de `Packs/<id>/`.
+ * Si `onProgress` se pasa, los cambios en `progress.json` van por él en vez de recargar todo el curso.
  * Si el sistema no admite la vigilancia recursiva, vigila cada curso y su carpeta `skills/`.
  */
-export function watchPacks(packsDir: string, onChange: (packId: string) => void, debounceMs = 300): PacksWatcher {
+export function watchPacks(packsDir: string, onChange: (packId: string) => void, debounceMs = 300, onProgress?: (packId: string) => void): PacksWatcher {
   const pending = new Set<string>()
+  const pendingProgress = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   const watchers = new Map<string, FSWatcher>()
@@ -28,16 +36,25 @@ export function watchPacks(packsDir: string, onChange: (packId: string) => void,
   const flush = (): void => {
     timer = null
     const ids = [...pending]
+    const progIds = [...pendingProgress]
     pending.clear()
+    pendingProgress.clear()
     for (const id of ids) {
       try { onChange(id) } catch (err) { log.warn('Aviso de cambio de curso', err) }
+    }
+    if (onProgress) {
+      for (const id of progIds) {
+        if (ids.includes(id)) continue
+        try { onProgress(id) } catch (err) { log.warn('Aviso de cambio de progreso', err) }
+      }
     }
   }
   const touched = (rel: string): void => {
     if (stopped || isNoise(rel)) return
     const id = rel.split(/[\\/]/).filter(Boolean)[0]
     if (!id) return
-    pending.add(id)
+    if (onProgress && isProgressRel(rel)) pendingProgress.add(id)
+    else pending.add(id)
     if (!timer) timer = setTimeout(flush, debounceMs)
   }
 

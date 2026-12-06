@@ -113,10 +113,10 @@ function uiLang(): 'es' | 'en' {
 
 /** Rutas de archivos para importar: las que soltó o eligió el estudiante (`userFiles`, de `webUtils.getPathForFile`) y que
  *  existan y sean archivos. */
-function pathsArg(raw: unknown): string[] {
+function pathsArg(raw: unknown, scope?: string): string[] {
   const list = obj(raw).paths
   if (!Array.isArray(list) || list.length > 200 || list.some((p) => typeof p !== 'string' || p.length >= 4096)) throw invalidArgs(tr('Archivos no válidos', 'Invalid files'))
-  return userFiles.check(list as string[]).filter((p) => isAbsolute(p) && existsSync(p) && statSync(p).isFile())
+  return userFiles.check(list as string[], scope).filter((p) => isAbsolute(p) && existsSync(p) && statSync(p).isFile())
 }
 
 function parent(ctx: RpcContext): BrowserWindow | undefined {
@@ -179,7 +179,7 @@ export function register(): void {
     return searchLibrary(str(a, 'query', 500), opts)
   })
   handle('documents.find', (args) => findInDocument(refArg(args), str(obj(args), 'query', 500)))
-  handle('documents.import', (args) => doImport(pathsArg(args)))
+  handle('documents.import', (args, ctx) => doImport(pathsArg(args, ctx.remote?.deviceId)))
   handle('documents.pick', async (_args, ctx) => {
     const opts: OpenDialogOptions = {
       title: uiLang() === 'en' ? 'Add documents' : 'Añadir documentos',

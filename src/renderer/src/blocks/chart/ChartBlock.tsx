@@ -503,7 +503,6 @@ function nearest(pixel: PixelPt[][], h: { x: number; y: number }, scatter: boole
 
 function PieChart({ b, series, fmt, ctx }: ChartProps) {
   const t = useBlocksT()
-  const { dark } = useTheme()
   const ref = useRef<HTMLDivElement>(null)
   const width = useWidth(ref)
   const animate = useAnimate(ctx)

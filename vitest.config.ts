@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    setupFiles: ['src/renderer/src/i18n/testSetup.ts'],
     environment: 'node',
     // los ejecutores de Windows de GitHub escriben en disco mucho más despacio (fsync, antivirus)
     testTimeout: process.platform === 'win32' ? 60000 : 20000

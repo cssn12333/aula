@@ -100,7 +100,8 @@ export function TutorPanel({ screenKey }: { screenKey: string }) {
   }, [open, thread?.id, threadId, prompt])
 
   // «¿Dónde me equivoqué?» solo después de fallar (antes de responder no hay nada en que equivocarse)
-  const quick = tutorQuickIdeas(t('tutorQuick', { returnObjects: true }) as string[], t('tutorQuickWrong'), context?.lastResult)
+  const rawQuick = t('tutorQuick', { returnObjects: true })
+  const quick = tutorQuickIdeas(Array.isArray(rawQuick) ? (rawQuick as string[]) : [], t('tutorQuickWrong'), context?.lastResult)
   const emptyMark = useMarkPhase(busy.busy)
   // vacío: Aula habla primero (como en el chat) y propone preguntas rápidas en filas con filete
   const emptyView = (

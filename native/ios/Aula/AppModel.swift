@@ -48,6 +48,9 @@ final class AppModel {
     var signInPage: URL?
     /// La demostración está abierta (la interfaz la sirve la propia app, sin Mac).
     private(set) var inDemo = false
+    /// La vista web ya pintó su primer fotograma del túnel actual: evita el destello en blanco al ocultar ConnectView.
+    private(set) var webLoaded = false
+    private var paintFallback: Task<Void, Never>?
     /// La interfaz enseña ella misma el aviso de la demostración (window.aulaApp.demoNotice): la franja nativa sobra.
     private(set) var pageShowsDemoNotice = false
     /// La demostración con su barra de aviso. Solo las capturas del App Store (compilación de depuración, con el
@@ -155,16 +158,18 @@ final class AppModel {
     }
 
     private func startNode() async {
-        stage = .starting
+        setStage(.starting)
         do {
             let snap = try await controller.start(StartOptions(hostname: hostname, authKey: nil, controlURL: nil, verbose: false))
             await apply(snap)
         } catch let error as AulaTailscaleError {
-            // sin respuesta a tiempo el nodo sigue intentándolo: los cambios de estado llegarán solos
-            if case .timeout = error { return }
-            stage = .failed(error.localizedDescription)
+            if case .timeout = error {
+                setStage(.failed(Texts.timeoutBody))
+                return
+            }
+            setStage(.failed(error.localizedDescription))
         } catch {
-            stage = .failed(error.localizedDescription)
+            setStage(.failed(error.localizedDescription))
         }
     }
 
@@ -172,10 +177,51 @@ final class AppModel {
         switch event {
         case .status(let snap):
             Task { await apply(snap) }
+        case .forwarderRotated(let host, _, let localPort, let secret):
+            // el listener local cambió de puerto tras perder el socket: actualizamos la cookie y movemos la vista web
+            Task { await handleRotation(host: host, port: localPort, secret: secret) }
         case .forwarderClosed:
             // el túnel local se quedó sin puerto: se pide otro (y la interfaz se recarga en él)
             Task { await openMac(force: true) }
         }
+    }
+
+    private func handleRotation(host: String, port: UInt16, secret: String) async {
+        guard !inDemo, macName == host, case .ready(let oldURL) = stage else { return }
+        if oldURL.port == Int(port) { return }
+        await Self.setGateCookie(secret)
+        guard !inDemo, macName == host, case .ready = stage else { return }
+        setStage(.ready(URL(string: "http://127.0.0.1:\(port)")!))
+    }
+
+    private func setStage(_ next: Stage) {
+        if case .ready(let nextURL) = next {
+            if case .ready(let prevURL) = stage, prevURL == nextURL {
+                stage = next
+                return
+            }
+            webLoaded = false
+            paintFallback?.cancel()
+            paintFallback = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                guard !Task.isCancelled, let self else { return }
+                if case .ready = self.stage { self.webLoaded = true }
+            }
+            stage = next
+        } else {
+            paintFallback?.cancel()
+            paintFallback = nil
+            webLoaded = false
+            stage = next
+        }
+    }
+
+    /// Llamado por `WebView` cuando la interfaz ya pintó (o terminó de cargar) en el túnel actual.
+    func webDidPaint() {
+        guard case .ready = stage, !webLoaded else { return }
+        paintFallback?.cancel()
+        paintFallback = nil
+        webLoaded = true
     }
 
     /// La Aula que toca abrir: la elegida si sigue en la red; si solo hay una, esa; si hay varias sin elegir, ninguna (se
@@ -195,20 +241,20 @@ final class AppModel {
         switch snap.state {
         case .stopped, .starting:
             if case .ready = stage { return }
-            stage = .starting
+            setStage(.starting)
         case .needsLogin:
             if let text = snap.authURL, let url = URL(string: text), url.scheme == "https", url.host == "login.tailscale.com" {
-                stage = .signIn(url)
+                setStage(.signIn(url))
             }
         case .needsMachineAuth:
-            stage = .waitingApproval
+            setStage(.waitingApproval)
         case .error:
-            stage = .failed(snap.message ?? "Tailscale")
+            setStage(.failed(snap.message ?? "Tailscale"))
         case .running:
             if case .ready = stage { return }
             // eligiendo: la lista se pone al día, sin decidir por el estudiante (si se queda vacía, ya no hay qué elegir)
             if case .choosing = stage {
-                stage = snap.aulas.isEmpty ? .lookingForMac : .choosing(snap.aulas)
+                setStage(snap.aulas.isEmpty ? .lookingForMac : .choosing(snap.aulas))
                 return
             }
             await openMac(force: false)
@@ -220,33 +266,35 @@ final class AppModel {
         guard !inDemo, openingFor != attempt, last.state == .running else { return }
         if !force, case .ready = stage { return }
         guard let mac = target(last) else {
-            stage = last.aulas.count > 1 ? .choosing(last.aulas) : .lookingForMac
+            setStage(last.aulas.count > 1 ? .choosing(last.aulas) : .lookingForMac)
             return
         }
         let gen = attempt
         macName = mac
         openingFor = gen
         defer { if openingFor == gen { openingFor = nil } }
+        let peerOnline = last.aulas.first(where: { $0.host == mac })?.online ?? last.macOnline
+        let probeTimeout: TimeInterval = peerOnline ? 12 : 5
         // tras cada espera: si el estudiante cambió de rumbo mientras tanto, esto ya no vale
         do {
             let endpoint = try await controller.connect(host: mac, port: 80)
             guard gen == attempt else { return }
             // Comprobar /health y fijar la cookie del túnel en paralelo ahorra un salto IPC serie antes de cargar la página.
-            async let answersTask = Self.isAula(port: endpoint.port, secret: endpoint.secret)
+            async let answersTask = Self.isAula(port: endpoint.port, secret: endpoint.secret, timeout: probeTimeout)
             async let cookieTask: Void = Self.setGateCookie(endpoint.secret)
             let answers = await answersTask
             await cookieTask
             guard gen == attempt else { return }
             guard answers else {
-                stage = .macUnreachable
+                setStage(.macUnreachable)
                 scheduleRetry()
                 return
             }
             retry?.cancel()
-            stage = .ready(URL(string: "http://127.0.0.1:\(endpoint.port)")!)
+            setStage(.ready(URL(string: "http://127.0.0.1:\(endpoint.port)")!))
         } catch {
             guard gen == attempt else { return }
-            stage = .macUnreachable
+            setStage(.macUnreachable)
             scheduleRetry()
         }
     }
@@ -273,7 +321,7 @@ final class AppModel {
         supersede()
         chosen = host
         macName = host
-        stage = .starting
+        setStage(.starting)
         await openMac(force: true)
     }
 
@@ -281,16 +329,18 @@ final class AppModel {
     func chooseAnother() {
         guard !inDemo, last.state == .running else { return }
         supersede()
-        stage = last.aulas.isEmpty ? .lookingForMac : .choosing(last.aulas)
+        setStage(last.aulas.isEmpty ? .lookingForMac : .choosing(last.aulas))
     }
 
     /// «Reintentar» de las pantallas de espera.
     func tryAgain() async {
+        supersede()
         switch stage {
         case .failed:
             await controller.stop()
             await startNode()
         default:
+            await controller.forceRefresh()
             await openMac(force: true)
         }
     }
@@ -298,12 +348,13 @@ final class AppModel {
     /// La interfaz no cargó (el Mac se durmió, se cerró Aula): se vuelve a buscar.
     func webFailed() async {
         if inDemo { return await startDemo() }
-        stage = .macUnreachable
+        supersede()
+        setStage(.macUnreachable)
         await openMac(force: true)
     }
 
-    /// Al volver a la app: iOS pudo quitarle el puerto mientras estaba suspendida, así que se pide el túnel otra vez
-    /// (si cambió de puerto, la interfaz se recarga en el nuevo, en la misma pantalla).
+    /// Al volver a la app: solo rotamos y recargamos si el túnel realmente perdió su puerto o no responde;
+    /// en cambios breves de app conservamos la vista web viva sin recargar.
     func cameToForeground() async {
         guard started else { return }
         #if DEBUG
@@ -312,15 +363,31 @@ final class AppModel {
         if StoreShots.on { return }
         #endif
         // iOS pudo quitarle el puerto a la demostración mientras la app estaba suspendida: se abre en otro
-        if inDemo { await startDemo() }
+        if inDemo { return await startDemo() }
         await controller.applicationWillEnterForeground()
-        if case .ready = stage { await openMac(force: true) }
+        switch stage {
+        case .ready(let currentURL):
+            guard let mac = macName ?? target(last),
+                  let ep = try? await controller.connect(host: mac, port: 80) else {
+                await openMac(force: true)
+                return
+            }
+            if currentURL.port != Int(ep.port) {
+                await openMac(force: true)
+            } else if !(await Self.isAula(port: ep.port, secret: ep.secret, timeout: 6)) {
+                await openMac(force: true)
+            }
+        case .lookingForMac, .macUnreachable:
+            await openMac(force: true)
+        default:
+            break
+        }
     }
 
     /// Cierra la sesión de Tailscale de este dispositivo y borra lo que la interfaz guardó aquí.
     func signOut() async {
         supersede()
-        stage = .starting
+        setStage(.starting)
         await controller.logout()
         let store = WKWebsiteDataStore.default()
         await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
@@ -381,12 +448,12 @@ final class AppModel {
             // pantalla en la que arranca (solo las capturas lo ponen)
             var address = URLComponents(string: "http://127.0.0.1:\(port)/\(query)")!
             address.percentEncodedFragment = route
-            stage = .ready(address.url!)
+            setStage(.ready(address.url!))
         } catch {
             server.stop()
             demo = nil
             inDemo = false
-            stage = .failed(error.localizedDescription)
+            setStage(.failed(error.localizedDescription))
         }
     }
 
@@ -399,22 +466,29 @@ final class AppModel {
         demo?.stop()
         demo = nil
         inDemo = false
-        stage = .starting
+        setStage(.starting)
         await apply(last)
         if case .starting = stage, !started { await start() }
     }
 
     // MARK: El túnel local
 
+    /// Sesión efímera compartida para comprobar `/health` (evita crear y fugar una `URLSession` por cada intento).
+    private static let healthSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.waitsForConnectivity = false
+        return URLSession(configuration: cfg)
+    }()
+
     /// ¿Al otro lado del túnel responde Aula? (`/health` del servidor remoto del Mac).
-    private static func isAula(port: UInt16, secret: String) async -> Bool {
+    private static func isAula(port: UInt16, secret: String, timeout: TimeInterval = 12) async -> Bool {
         guard let url = URL(string: "http://127.0.0.1:\(port)/health?\(TunnelGate.parameter)=\(secret)") else { return false }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 12
+        request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         struct Health: Decodable { let app: String? }
         do {
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+            let (data, response) = try await healthSession.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
             return (try? JSONDecoder().decode(Health.self, from: data))?.app == "aula"
         } catch {

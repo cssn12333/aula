@@ -5,6 +5,8 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { InstalledLocalApp, LocalEngineKind, LocalServerModel, LocalServerReport } from '@shared/agents'
+import { aiKeyRef } from '@shared/settings/ai'
+import { secrets as defaultSecrets } from '../secrets'
 import { LoopbackError, LoopbackHTTP } from './loopback'
 
 export const ENGINE_DEFAULT_PORTS: Record<LocalEngineKind, number> = { aula: 39281, ollama: 11434, lmstudio: 1234, llamacpp: 8080 }
@@ -129,10 +131,19 @@ async function readOllama(http: LoopbackHTTP): Promise<LocalServerReport | undef
   return compact<LocalServerReport>({ kind: 'ollama', baseURL: http.origin + '/v1', version, models: rows, needsKey: false })
 }
 
+function lmStudioAuthHeaders(): Record<string, string> {
+  try {
+    const key = defaultSecrets().get(aiKeyRef('lmstudio'))
+    if (key?.trim()) return { Authorization: `Bearer ${key.trim()}` }
+  } catch { /* sin secretos en pruebas/arranque */ }
+  return {}
+}
+
 async function readLMStudio(http: LoopbackHTTP): Promise<LocalServerReport | undefined> {
   const baseURL = http.origin + '/v1'
+  const headers = lmStudioAuthHeaders()
   try {
-    const v1 = await http.json('/api/v1/models')
+    const v1 = await http.json('/api/v1/models', { headers })
     const models = at(v1, 'models')
     if (Array.isArray(models)) return { kind: 'lmstudio', baseURL, models: lmStudioV1(models), needsKey: false }
   } catch (err) {
@@ -140,7 +151,7 @@ async function readLMStudio(http: LoopbackHTTP): Promise<LocalServerReport | und
     if (err instanceof LoopbackError && err.kind === 'status' && (err.status === 401 || err.status === 403)) return { kind: 'lmstudio', baseURL, models: [], needsKey: true }
   }
   // versiones antiguas: /api/v0/models
-  const v0 = await tryJSON(http, '/api/v0/models')
+  const v0 = await tryJSON(http, '/api/v0/models', { headers })
   const data = at(v0, 'data')
   if (!Array.isArray(data)) return undefined
   const rows = data.slice(0, MAX_MODELS).flatMap((m): LocalServerModel[] => {
@@ -186,7 +197,7 @@ export function lmStudioV1(models: unknown[]): LocalServerModel[] {
         parameters: text(at(m, 'params_string'), 40),
         quantization: text(at(m, 'quantization', 'name'), 40),
         sizeBytes: parseByteCount(at(m, 'size_bytes')),
-        isChat: at(m, 'type') === 'llm'
+        isChat: at(m, 'type') === 'llm' || at(m, 'type') === 'vlm'
       })
     ]
   })

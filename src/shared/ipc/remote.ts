@@ -8,6 +8,8 @@ export interface RemoteDeviceInfo {
   platform: string
   /** Hace de ventana de Aula como servidor: lleva las claves, las plataformas y los demás dispositivos. */
   owner?: boolean
+  /** Permiso explícito concedido desde el equipo host para administrar proveedores de IA, LM Studio y modelos locales. */
+  manageAI?: boolean
   created: string
   lastSeen: string
 }
@@ -49,11 +51,16 @@ declare module './contract' {
     'remote.startPairing': { args: { owner?: boolean } | void; result: RemoteStatus }
     'remote.cancelPairing': { args: void; result: RemoteStatus }
     'remote.revoke': { args: { id: string }; result: RemoteStatus }
+    /** Concede o retira a un dispositivo el permiso opcional de administrar proveedores de IA y modelos locales. */
+    'remote.setDevicePermissions': { args: { id: string; manageAI: boolean }; result: RemoteStatus }
     /** Abre en el navegador la página para iniciar sesión en Tailscale. */
     'remote.tailnetLogin': { args: void; result: RemoteStatus }
     'remote.tailnetLogout': { args: void; result: RemoteStatus }
   }
   interface RpcEvents {
     'remote.changed': RemoteStatus
+    'remote.permissions': { manageAI: boolean }
+    'remote.connection': { online: boolean }
+    'remote.reconnected': Record<string, never>
   }
 }

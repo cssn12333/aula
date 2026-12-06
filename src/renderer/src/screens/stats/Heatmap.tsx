@@ -1,7 +1,7 @@
 // Constancia: 12 semanas × 7 días (lunes arriba) en casillas que se encienden semana a semana, con los meses encima, la
 // leyenda «Menos … Más» y una línea que lee el día señalado (hoy si no se señala ninguno). Es un dato de todo tu estudio:
 // va en aguada de grafito (los días sin estudio, solo con su contorno) y hoy lleva su anillo ladrillo, entero (no un velo).
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'motion/react'
 import { Card, SectionTitle, cx } from '@renderer/design'
@@ -16,10 +16,19 @@ export function HeatmapCard({ days, today }: { days: StatsDay[]; today: string }
   const { t } = useTranslation('stats')
   const { cells, weeks, weekStarts } = useMemo(() => heatGrid(days), [days])
   const [hover, setHover] = useState<string | null>(null)
+  const [focusedDate, setFocusedDate] = useState<string>(() => (cells.some((c) => c.day.date === today) ? today : cells[cells.length - 1]?.day.date ?? ''))
+  const gridRef = useRef<HTMLDivElement>(null)
   const letters = weekdayLetters()
   const shown = days.find((d) => d.date === (hover ?? today)) ?? days[days.length - 1]
   // un mes se rotula en la primera semana que empieza en él
   const monthTicks = weekStarts.map((s, i) => (i === 0 || keyToDate(s).getMonth() !== keyToDate(weekStarts[i - 1]).getMonth() ? i : -1)).filter((i) => i >= 0)
+  const moveFocus = (week: number, weekday: number) => {
+    const next = cells.find((c) => c.week === week && c.weekday === weekday)
+    if (!next) return
+    setFocusedDate(next.day.date)
+    setHover(next.day.date)
+    gridRef.current?.querySelector<HTMLElement>(`[data-date="${next.day.date}"]`)?.focus()
+  }
 
   return (
     <Card enterAnim className="h-full flex flex-col">
@@ -35,7 +44,7 @@ export function HeatmapCard({ days, today }: { days: StatsDay[]; today: string }
               </div>
             ))}
           </div>
-          <div className="grid" style={{ gridTemplateColumns: `22px repeat(${weeks}, minmax(0, 1fr))`, gridTemplateRows: 'repeat(7, auto)', gap: GAP }} role="grid" aria-label={t('heat.title')}>
+          <div ref={gridRef} className="grid" style={{ gridTemplateColumns: `22px repeat(${weeks}, minmax(0, 1fr))`, gridTemplateRows: 'repeat(7, auto)', gap: GAP }} role="grid" aria-label={t('heat.title')}>
             {letters.map((l, wd) => (
               <div key={`l${wd}`} className="t-caption text-text3 flex items-center" style={{ gridColumn: 1, gridRow: wd + 1 }} aria-hidden>
                 {wd % 2 === 0 ? l : ''}
@@ -48,13 +57,20 @@ export function HeatmapCard({ days, today }: { days: StatsDay[]; today: string }
               return (
                 <motion.div
                   key={c.day.date}
+                  data-date={c.day.date}
                   role="gridcell"
                   aria-label={label}
-                  tabIndex={-1}
+                  tabIndex={c.day.date === focusedDate ? 0 : -1}
                   onMouseEnter={() => setHover(c.day.date)}
-                  onFocus={() => setHover(c.day.date)}
+                  onFocus={() => { setFocusedDate(c.day.date); setHover(c.day.date) }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight') { e.preventDefault(); moveFocus(c.week + 1, c.weekday) }
+                    else if (e.key === 'ArrowLeft') { e.preventDefault(); moveFocus(c.week - 1, c.weekday) }
+                    else if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(c.week, c.weekday + 1) }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(c.week, c.weekday - 1) }
+                  }}
                   // con el dedo no hay «pasar por encima»: tocar un día lo lee
-                  onClick={() => setHover(c.day.date)}
+                  onClick={() => { setFocusedDate(c.day.date); setHover(c.day.date) }}
                   initial={{ opacity: 0, scale: 0.3 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1], delay: 0.1 + c.week * 0.03 + c.weekday * 0.01 }}

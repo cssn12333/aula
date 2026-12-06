@@ -602,24 +602,24 @@ export class AssistantService {
   private async turn(run: Run, turn: number, message: AssistantMessage, autoRetried: boolean): Promise<void> {
     const current = (): boolean => run.turns.isCurrent(turn)
     const signal = run.controller!.signal
-    // adjuntos: se leen antes de responder
-    const toRead = message.attachments.filter((a) => a.status === 'processing' && run.paths.has(a.id))
-    if (toRead.length) {
-      this.setStatus(run, tr('Leyendo lo que adjuntaste…', 'Reading what you attached…'))
-      const files = run.store.files(run.thread.id)
-      const settings = this.settings()
-      const done = await Promise.all(message.attachments.map((a) => {
-        const p = run.paths.get(a.id)
-        return p && a.status === 'processing' ? processAttachment(p, a, files, { media: this.opts.media, language: settings.appLanguage, signal }) : Promise.resolve(a)
-      }))
-      for (const a of toRead) run.paths.delete(a.id)
-      if (!current()) return
-      message = { ...message, attachments: done }
-      this.replaceMessage(run, message)
-      this.setStatus(run, tr('Pensando…', 'Thinking…'))
-    }
     let model: ChatModel | undefined
     try {
+      // adjuntos: se leen antes de responder (dentro del try/finally para no dejar run.busy atascado si falla el disco)
+      const toRead = message.attachments.filter((a) => a.status === 'processing' && run.paths.has(a.id))
+      if (toRead.length) {
+        this.setStatus(run, tr('Leyendo lo que adjuntaste…', 'Reading what you attached…'))
+        const files = run.store.files(run.thread.id)
+        const settings = this.settings()
+        const done = await Promise.all(message.attachments.map((a) => {
+          const p = run.paths.get(a.id)
+          return p && a.status === 'processing' ? processAttachment(p, a, files, { media: this.opts.media, language: settings.appLanguage, signal }) : Promise.resolve(a)
+        }))
+        for (const a of toRead) run.paths.delete(a.id)
+        if (!current()) return
+        message = { ...message, attachments: done }
+        this.replaceMessage(run, message)
+        this.setStatus(run, tr('Pensando…', 'Thinking…'))
+      }
       model = await this.model()
       if (!current()) return
       const actor = changeActor(run.thread, message)
@@ -652,7 +652,7 @@ export class AssistantService {
       if (run.live && partial && explained.transient) {
         run.live.notices.push(cutOffNotice(explained))
         this.keepLive(run, true)
-        this.persist(run)
+        try { this.persist(run) } catch (pErr) { log.warn('Chat: no se pudo guardar la respuesta interrumpida', pErr) }
       } else {
         const provider = run.live?.provider
         // si no llegó nada, el error ocupa la misma burbuja: no queda una «Aula» vacía encima (J2-10)
@@ -664,11 +664,12 @@ export class AssistantService {
         const reuse = empty && liveID ? { id: liveID } : retryID ? { id: retryID } : {}
         const failed = newMessage('assistant', explained.message, { failed: true, ...reuse, ...(provider ? { provider } : {}) })
         run.thread.messages.push(failed)
-        this.persist(run)
+        try { this.persist(run) } catch (pErr) { log.warn('Chat: no se pudo guardar el mensaje de error', pErr) }
         this.sink?.message(run.thread.id, failed)
       }
+    } finally {
+      if (current() && run.busy) this.finish(run)
     }
-    this.finish(run)
   }
 
   private deps(run: Run, model: ChatModel): TurnDeps {

@@ -33,6 +33,7 @@
 // mutable state to its own serial DispatchQueue, which is also the queue
 // all Network.framework and dispatch-source callbacks are delivered on.
 
+import CryptoKit
 import Foundation
 import Network
 import os
@@ -160,6 +161,146 @@ enum TunnelGate {
     }
 }
 
+/// Caché persistente en disco para `/assets/*` inmutables (JS, CSS y fuentes con hash): sobrevive a los cambios
+/// de puerto efímero en `127.0.0.1` y evita volver a bajar ~10 MB por Tailscale en cada apertura en iPhone/iPad.
+final class AssetDiskCache: @unchecked Sendable {
+    struct Entry: Sendable {
+        let contentType: String
+        let contentEncoding: String?
+        let body: Data
+    }
+
+    struct Meta: Codable, Sendable {
+        let ct: String
+        let ce: String?
+    }
+
+    static let maxFileBytes = 8 * 1024 * 1024
+    static let maxTotalBytes = 64 * 1024 * 1024
+    static let maxEntries = 400
+
+    static let shared: AssetDiskCache? = {
+        guard let caches = try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+            return nil
+        }
+        return AssetDiskCache(directory: caches.appendingPathComponent("aula-assets", isDirectory: true))
+    }()
+
+    let directory: URL
+    private let ioQueue = DispatchQueue(label: "aula.tailscale.assetcache", qos: .utility)
+    private let writeCount = OSAllocatedUnfairLock(initialState: 0)
+
+    init?(directory: URL) {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        self.directory = directory
+    }
+
+    static func isImmutableAssetPath(_ path: String) -> Bool {
+        guard path.hasPrefix("/assets/"), path.count > 8, path.count <= 256 else { return false }
+        guard !path.contains(".."), !path.contains("\\"), !path.contains("\0") else { return false }
+        return true
+    }
+
+    /// Si la primera petición es un `GET /assets/<hash>` cacheable (sin query ni Range), devuelve la clave de caché.
+    static func requestKey(head: Data, host: String) -> String? {
+        guard let nl = head.firstIndex(of: 0x0A) else { return nil }
+        var lineBytes = head[head.startIndex..<nl]
+        if lineBytes.last == 0x0D { lineBytes = lineBytes.dropLast() }
+        let line = String(decoding: lineBytes, as: UTF8.self)
+        let parts = line.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "GET", parts[2].hasPrefix("HTTP/") else { return nil }
+        let target = String(parts[1])
+        guard !target.contains("?"), isImmutableAssetPath(target) else { return nil }
+        let rest = head[head.index(after: nl)...]
+        guard let end = TunnelGate.headerEnd(rest) else { return nil }
+        let headerText = String(decoding: rest[rest.startIndex..<end], as: UTF8.self)
+        var wantsGzip = false
+        for rawLine in headerText.split(whereSeparator: \.isNewline) {
+            guard let colon = rawLine.firstIndex(of: ":") else { continue }
+            let name = rawLine[..<colon].lowercased()
+            let val = rawLine[rawLine.index(after: colon)...].lowercased()
+            if name == "range" { return nil }
+            if name == "accept-encoding", val.contains("gzip") { wantsGzip = true }
+        }
+        let enc = wantsGzip ? "gzip" : "raw"
+        let digest = SHA256.hash(data: Data("\(host)\0\(target)\0\(enc)".utf8))
+        return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func lookup(key: String) -> Entry? {
+        let metaURL = directory.appendingPathComponent(key + ".meta")
+        let bodyURL = directory.appendingPathComponent(key + ".body")
+        guard let metaData = try? Data(contentsOf: metaURL),
+              let meta = try? JSONDecoder().decode(Meta.self, from: metaData),
+              !meta.ct.isEmpty,
+              let body = try? Data(contentsOf: bodyURL) else {
+            return nil
+        }
+        let now = Date()
+        ioQueue.async {
+            try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: bodyURL.path)
+        }
+        return Entry(contentType: meta.ct, contentEncoding: meta.ce, body: body)
+    }
+
+    func store(key: String, contentType: String, contentEncoding: String?, body: Data) {
+        guard !contentType.isEmpty, !body.isEmpty, body.count <= Self.maxFileBytes else { return }
+        let meta = Meta(ct: contentType, ce: contentEncoding)
+        guard let metaData = try? JSONEncoder().encode(meta) else { return }
+        ioQueue.async { [directory, writeCount] in
+            let bodyURL = directory.appendingPathComponent(key + ".body")
+            let metaURL = directory.appendingPathComponent(key + ".meta")
+            do {
+                try body.write(to: bodyURL, options: .atomic)
+                try metaData.write(to: metaURL, options: .atomic)
+            } catch {
+                try? FileManager.default.removeItem(at: bodyURL)
+                return
+            }
+            let shouldPrune = writeCount.withLock { n -> Bool in
+                n += 1
+                return n % 16 == 0
+            }
+            if shouldPrune { Self.prune(directory: directory) }
+        }
+    }
+
+    func clear() {
+        ioQueue.async { [directory] in
+            let fm = FileManager.default
+            guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+            for item in items { try? fm.removeItem(at: item) }
+        }
+    }
+
+    private static func prune(directory: URL) {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]) else { return }
+        var entries: [(key: String, size: Int, mtime: Date)] = []
+        var total = 0
+        for u in urls where u.pathExtension == "body" {
+            let vals = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let size = vals?.fileSize ?? 0
+            total += size
+            entries.append((u.deletingPathExtension().lastPathComponent, size, vals?.contentModificationDate ?? .distantPast))
+        }
+        guard total > maxTotalBytes || entries.count > maxEntries else { return }
+        entries.sort { $0.mtime < $1.mtime }
+        var remaining = entries.count
+        for e in entries {
+            if total <= maxTotalBytes && remaining <= maxEntries { break }
+            try? fm.removeItem(at: directory.appendingPathComponent(e.key + ".body"))
+            try? fm.removeItem(at: directory.appendingPathComponent(e.key + ".meta"))
+            total -= e.size
+            remaining -= 1
+        }
+    }
+}
+
 /// Runs blocking dials on dedicated threads. A dial through the tailnet can
 /// block for a long time (e.g. peer offline); parking GCD workers or the
 /// Swift concurrency pool on it could starve the whole app.
@@ -193,6 +334,8 @@ final class LoopbackForwarder: @unchecked Sendable {
     private let dial: StreamDialer
     private let log: Logger
     private let onFatal: @Sendable (String) -> Void
+    private let onRotated: @Sendable (UInt16, String) -> Void
+    private let cache: AssetDiskCache?
     private let queue: DispatchQueue
     private let limits: ForwarderLimits
 
@@ -227,18 +370,24 @@ final class LoopbackForwarder: @unchecked Sendable {
     private var nextConnectionID = 0
     private var stopped = false
     private var bindAttempts = 0
+    private var notifyNextBind = false
 
     /// - Parameters:
     ///   - onFatal: called if no listener can be created after a few tries.
+    ///   - onRotated: called when a lost listener finishes binding on a fresh port and secret.
     init(remoteHost: String,
          remotePort: UInt16,
          dial: @escaping StreamDialer,
          limits: ForwarderLimits = .standard,
+         cache: AssetDiskCache? = nil,
+         onRotated: @escaping @Sendable (UInt16, String) -> Void = { _, _ in },
          onFatal: @escaping @Sendable (String) -> Void = { _ in }) {
         self.remoteHost = remoteHost
         self.remotePort = remotePort
         self.dial = dial
         self.limits = limits
+        self.cache = cache
+        self.onRotated = onRotated
         self.onFatal = onFatal
         self.log = Logger(subsystem: "aula.tailscale", category: "forwarder")
         self.queue = DispatchQueue(label: "aula.tailscale.forwarder.\(remoteHost):\(remotePort)", qos: .userInitiated)
@@ -286,6 +435,17 @@ final class LoopbackForwarder: @unchecked Sendable {
     /// the next `endpoint()` gets a fresh port.
     func markStale() {
         queue.async { self.stale = true }
+    }
+
+    /// Comprueba el latido y si el listener sigue en `.ready` sin salto de suspensión: evita rotar puerto y recargar
+    /// la vista web en cambios breves de app donde iOS nunca suspendió el proceso.
+    func checkHealth() -> Bool {
+        queue.sync {
+            guard !stopped else { return false }
+            beat()
+            guard !stale, let slot = current, slot.port != 0, case .ready = slot.listener.state else { return false }
+            return true
+        }
     }
 
     /// The local port (0 until started).
@@ -378,6 +538,12 @@ final class LoopbackForwarder: @unchecked Sendable {
                 let ws = self.waiters
                 self.waiters.removeAll()
                 for w in ws { w(.success((port, secret))) }
+                if self.notifyNextBind {
+                    self.notifyNextBind = false
+                    if !self.stopped, !secret.isEmpty {
+                        self.onRotated(port, secret)
+                    }
+                }
             case .failure(let err):
                 if attempt < 5 && !self.stopped {
                     self.queue.asyncAfter(deadline: .now() + .milliseconds(300 * attempt)) { self.bind() }
@@ -446,10 +612,13 @@ final class LoopbackForwarder: @unchecked Sendable {
                 slot.completion = nil
                 c?(.failure(ForwarderError.listenFailed("\(err)")))
             } else if slot === current {
-                // Lost (e.g. reclaimed by iOS): a fresh port now, never this one again.
+                // Lost (e.g. reclaimed by iOS): a fresh port now, never this one again, and tell the app so WebView moves over.
                 current = nil
                 log.error("listener on 127.0.0.1:\(slot.port, privacy: .public) failed: \(String(describing: err), privacy: .public)")
-                if !stopped && starting == nil { rotate() }
+                if !stopped && starting == nil {
+                    notifyNextBind = true
+                    rotate()
+                }
             }
         default:
             break
@@ -485,6 +654,7 @@ final class LoopbackForwarder: @unchecked Sendable {
             port: remotePort,
             secret: slot.secret,
             limits: limits,
+            cache: cache,
             dial: dial,
             queue: DispatchQueue(label: "aula.tailscale.conn.\(id)", target: Self.connectionTarget),
             log: log,
@@ -530,6 +700,7 @@ final class PipedConnection: @unchecked Sendable {
     private let port: UInt16
     private let secret: String
     private let limits: ForwarderLimits
+    private let cache: AssetDiskCache?
     private let dial: StreamDialer
     private let queue: DispatchQueue
     private let log: Logger
@@ -539,6 +710,12 @@ final class PipedConnection: @unchecked Sendable {
     // --- state confined to `queue` ---
     private var head = Data()
     private var authorized = false
+    private var cacheTapKey: String?
+    private var cacheTapHead = Data()
+    private var cacheTapBody: Data?
+    private var cacheTapExpected = 0
+    private var cacheTapType = ""
+    private var cacheTapEncoding: String?
     private var fd: Int32 = -1
     private var readSource: DispatchSourceRead?
     private var readSuspended = false
@@ -557,6 +734,7 @@ final class PipedConnection: @unchecked Sendable {
 
     init(id: Int, connection: NWConnection, host: String, port: UInt16,
          secret: String, limits: ForwarderLimits,
+         cache: AssetDiskCache? = nil,
          dial: @escaping StreamDialer, queue: DispatchQueue,
          log: Logger,
          onAuthorized: @escaping @Sendable (Int) -> Void,
@@ -567,6 +745,7 @@ final class PipedConnection: @unchecked Sendable {
         self.port = port
         self.secret = secret
         self.limits = limits
+        self.cache = cache
         self.dial = dial
         self.queue = queue
         self.log = log
@@ -621,6 +800,13 @@ final class PipedConnection: @unchecked Sendable {
                 authorized = true
                 onAuthorized(id)
                 if isComplete { localEOF = true }
+                if let cache, let key = AssetDiskCache.requestKey(head: head, host: host) {
+                    if let hit = cache.lookup(key: key) {
+                        serveCachedAsset(hit)
+                        return
+                    }
+                    cacheTapKey = key
+                }
                 startDial()
             case .deny:
                 log.debug("conn \(self.id): refused (no tunnel secret)")
@@ -635,10 +821,106 @@ final class PipedConnection: @unchecked Sendable {
         }
     }
 
+    private func serveCachedAsset(_ hit: AssetDiskCache.Entry) {
+        var header = "HTTP/1.1 200 OK\r\n"
+            + "Content-Type: \(hit.contentType)\r\n"
+            + "Cache-Control: public, max-age=31536000, immutable\r\n"
+            + "X-Content-Type-Options: nosniff\r\n"
+            + "Content-Length: \(hit.body.count)\r\n"
+            + "Connection: close\r\n"
+        if let ce = hit.contentEncoding, !ce.isEmpty {
+            header += "Content-Encoding: \(ce)\r\nVary: Accept-Encoding\r\n"
+        }
+        header += "\r\n"
+        var response = Data(header.utf8)
+        response.append(hit.body)
+        conn.send(content: response, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
+            self?.close()
+        })
+    }
+
+    private func tapRemoteChunk(_ chunk: Data) {
+        guard let key = cacheTapKey, let cache else { return }
+        if cacheTapBody == nil {
+            cacheTapHead.append(chunk)
+            guard let end = TunnelGate.headerEnd(cacheTapHead) else {
+                if cacheTapHead.count > 16 * 1024 { stopCacheTap() }
+                return
+            }
+            let headBytes = cacheTapHead[cacheTapHead.startIndex..<end]
+            let bodyStart = cacheTapHead.index(after: end)
+            let remainder = cacheTapHead[bodyStart...]
+            let headerStr = String(decoding: headBytes, as: UTF8.self)
+            let lines = headerStr.split(whereSeparator: \.isNewline)
+            guard let statusLine = lines.first, statusLine.hasPrefix("HTTP/1."), statusLine.contains(" 200 ") else {
+                stopCacheTap()
+                return
+            }
+            var contentType = ""
+            var contentEncoding: String?
+            var contentLength: Int?
+            var isImmutable = false
+            var isChunked = false
+            for line in lines.dropFirst() {
+                guard let colon = line.firstIndex(of: ":") else { continue }
+                let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                switch name {
+                case "content-type": contentType = value
+                case "content-encoding": contentEncoding = value
+                case "content-length": contentLength = Int(value)
+                case "cache-control": if value.lowercased().contains("immutable") { isImmutable = true }
+                case "transfer-encoding": if value.lowercased().contains("chunked") { isChunked = true }
+                default: break
+                }
+            }
+            guard isImmutable, !isChunked, !contentType.isEmpty,
+                  let expected = contentLength, expected > 0, expected <= AssetDiskCache.maxFileBytes else {
+                stopCacheTap()
+                return
+            }
+            cacheTapType = contentType
+            cacheTapEncoding = contentEncoding
+            cacheTapExpected = expected
+            cacheTapHead = Data()
+            var buf = Data()
+            buf.reserveCapacity(min(expected, 512 * 1024))
+            buf.append(remainder)
+            cacheTapBody = buf
+        } else {
+            cacheTapBody?.append(chunk)
+        }
+        if let body = cacheTapBody, body.count >= cacheTapExpected {
+            let exact = body.count == cacheTapExpected ? body : body.prefix(cacheTapExpected)
+            cache.store(key: key, contentType: cacheTapType, contentEncoding: cacheTapEncoding, body: exact)
+            stopCacheTap()
+        }
+    }
+
+    private func stopCacheTap() {
+        cacheTapKey = nil
+        cacheTapHead = Data()
+        cacheTapBody = nil
+        cacheTapExpected = 0
+        cacheTapType = ""
+        cacheTapEncoding = nil
+    }
+
     private func startDial() {
-        let started = DialThreads.run {
-            let result = Result { try self.dial(self.host, self.port) }
-            self.queue.async { self.dialFinished(result) }
+        let dialFn = self.dial
+        let host = self.host
+        let port = self.port
+        let queue = self.queue
+        let started = DialThreads.run { [weak self] in
+            let result = Result { try dialFn(host, port) }
+            let target = self
+            queue.async {
+                guard let target else {
+                    if case .success(let fd) = result { Darwin.close(fd) }
+                    return
+                }
+                target.dialFinished(result)
+            }
         }
         if !started {
             log.error("too many pending dials; dropping connection \(self.id)")
@@ -772,6 +1054,7 @@ final class PipedConnection: @unchecked Sendable {
         let n = Darwin.read(fd, buffer.baseAddress, buffer.count)
         if n > 0 {
             let data = Data(bytes: buffer.baseAddress!, count: n)
+            if cacheTapKey != nil { tapRemoteChunk(data) }
             lastActivity = .now
             suspendRead()
             conn.send(content: data, completion: .contentProcessed { [self] error in
@@ -842,6 +1125,7 @@ final class PipedConnection: @unchecked Sendable {
     private func close() {
         guard !closed else { return }
         closed = true
+        stopCacheTap()
         idleTimer?.cancel()
         idleTimer = nil
         cancelReadSource()

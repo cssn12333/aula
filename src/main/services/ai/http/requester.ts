@@ -12,6 +12,44 @@ export interface SimpleResponse {
   body: Uint8Array
 }
 
+/** Tope para respuestas HTTP no-streaming (evita OOM si un endpoint remoto devuelve un cuerpo gigantesco). */
+const MAX_SIMPLE_BODY = 16 * 1024 * 1024
+
+async function readBoundedBody(res: Response, provider: string): Promise<Uint8Array> {
+  const declared = Number(res.headers?.get?.('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > MAX_SIMPLE_BODY) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new AIError('badResponse', `${provider}: respuesta demasiado grande`)
+  }
+  const reader = res.body?.getReader?.()
+  if (!reader) {
+    const buf = new Uint8Array(await res.arrayBuffer())
+    if (buf.byteLength > MAX_SIMPLE_BODY) throw new AIError('badResponse', `${provider}: respuesta demasiado grande`)
+    return buf
+  }
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      total += value.byteLength
+      if (total > MAX_SIMPLE_BODY) {
+        await reader.cancel().catch(() => undefined)
+        throw new AIError('badResponse', `${provider}: respuesta demasiado grande`)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock?.()
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const c of chunks) { out.set(c, offset); offset += c.byteLength }
+  return out
+}
+
 /** GET (u otro método) con reintentos ante 5xx/red y un plazo total en segundos. */
 export async function requestData(
   url: string,
@@ -29,7 +67,8 @@ export async function requestData(
     return await withRetry(options, ctx.provider, async () => {
       let res: Response
       try {
-        res = await options.fetch(url, { ...init, signal: controller.signal })
+        // redirect: 'error' impide redirecciones a redes locales/HTTP y fuga de claves en cabeceras personalizadas
+        res = await options.fetch(url, { ...init, redirect: 'error', signal: controller.signal })
       } catch (err) {
         if (controller.signal.aborted) throw abortReason(controller.signal)
         if (isCancellation(err)) throw err
@@ -39,8 +78,9 @@ export async function requestData(
       }
       let body: Uint8Array
       try {
-        body = new Uint8Array(await res.arrayBuffer())
+        body = await readBoundedBody(res, ctx.provider)
       } catch (err) {
+        if (err instanceof AIError) throw err
         if (controller.signal.aborted) throw abortReason(controller.signal)
         const mapped = fromTransport(err, ctx)
         if (mapped.retryable) throw new RetryableFailure(mapped.error)

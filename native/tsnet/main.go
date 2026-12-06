@@ -367,13 +367,15 @@ func run(args []string, statusOut io.Writer, stdin io.Reader) int {
 		}
 		return ok, why
 	}
+	reqCtx, reqCancel := context.WithCancel(context.Background())
+	defer reqCancel()
 	httpSrv := &http.Server{
 		Handler:           newProxyHandler(target, cfg.ProxyKey, lc.WhoIs, allow, logf, newVerifyingTransport(target, cfg.ProxyKey, logf)),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          log.New(logOut, "aula-tsnet: http: ", log.LstdFlags),
-		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
+		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpSrv.Serve(ln) }()
@@ -410,6 +412,8 @@ func run(args []string, statusOut io.Writer, stdin io.Reader) int {
 
 	monCancel()
 	<-monDone
+	// Cancela primero los flujos largos (/events) para que Shutdown termine en milisegundos y closeTS guarde el estado.
+	reqCancel()
 	shutCtx, shutCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	httpSrv.Shutdown(shutCtx) // closes the listener; WebSockets are cut by closeTS
 	shutCancel()
@@ -434,8 +438,8 @@ func readCommands(ctx context.Context, r *bufio.Reader, lc logoutClient, em *Emi
 			if json.Unmarshal([]byte(line), &c) == nil {
 				switch c.Cmd {
 				case "logout":
-					// Nobody gets through while the node logs out.
-					owner.set(0, "")
+					// Nadie pasa mientras se cierra sesión; beginLogout impide que monitor.refresh reabra el gate a medias.
+					owner.beginLogout()
 					cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 					if err := lc.Logout(cctx); err != nil {
 						logf("logout: %v", err)
@@ -450,6 +454,7 @@ func readCommands(ctx context.Context, r *bufio.Reader, lc logoutClient, em *Emi
 							logf("StartLoginInteractive after logout: %v", err)
 						}
 					}
+					owner.endLogout()
 					cancel()
 				default:
 					logf("unknown command %q", c.Cmd)

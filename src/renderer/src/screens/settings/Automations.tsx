@@ -52,7 +52,7 @@ export function AutomationsSection() {
 
       {/* lo que hace, en tres líneas: nada que configurar para que funcione */}
       <ul className="mt-4 flex flex-col gap-1.5">
-        {(t('settingsCard.does', { returnObjects: true }) as unknown as string[]).map((line, i) => (
+        {((raw) => (Array.isArray(raw) ? (raw as string[]) : []))(t('settingsCard.does', { returnObjects: true })).map((line, i) => (
           <li key={i} className="flex items-start gap-2 t-callout text-text2"><Icon name="check" size={14} className="mt-[3px] shrink-0 text-text3" /><span>{line}</span></li>
         ))}
       </ul>

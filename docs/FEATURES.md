@@ -114,14 +114,13 @@ answer away.
 - **Aula always on** (optional): with the window closed, Aula can send you a morning summary, check your platform, remind
   you of deadlines and write a weekly summary. It all lands in the Inbox, and it stops for the day when it reaches its
   daily budget.
-- **Your iPad and iPhone** (optional, with Aula on a Mac): open Aula from your own devices while your courses, your AI
-  and your data stay on the Mac. The iPad gets the whole app; the iPhone, Aula as your assistant (what it did, what is
-  pending, the chat and the calendar). Devices reach the Mac over your private Tailscale network and are linked once
+- **Your iPad, iPhone and Android** (optional, with Aula on Mac, Windows or Linux): open Aula from your own devices while your courses, your AI
+  and your data stay on your computer. The iPad and tablets get the whole app; phones get Aula as your assistant (what it did, what is
+  pending, the chat and the calendar). Devices reach your computer over your private Tailscale network and are linked once
   with a code. From there you can also open Aula's browser live: sign in to your platform away from home, or do an
   assignment yourself and hand it to Aula to review before you submit it. A linked device can also open Settings for
-  the daily-use part (which AI to use among those ready on the Mac, appearance, language, *Aula always on*, memory);
-  keys, platforms and your data are managed on the Mac. See [docs/DEVICES.md](DEVICES.md). The Android app works
-  the same way ([native/android](../native/android/README.md)).
+  the daily-use part (switching AIs, models and reasoning levels, loading/unloading LM Studio models, appearance, language, *Aula always on*, memory), and the desktop host can optionally grant a device **Manage AI** permission;
+  platforms and your data remain managed on the computer. See [docs/DEVICES.md](DEVICES.md) and [native/android](../native/android/README.md).
 - **Aula as a server** (optional): run Aula without a window on a computer that is always on (a home server, a NAS, a
   Linux container: `ghcr.io/luumlabs/aula-server`) and use it only from your devices. The first device you link is its
   owner and manages the AI, platforms and devices from there. See [docs/SERVER.md](SERVER.md).
@@ -175,7 +174,7 @@ already have.
 | --- | --- | --- |
 | Claude subscription (Pro or Max) | The official `claude` CLI, signed in | No API key and no extra cost. |
 | ChatGPT subscription (Plus or Pro) | *Connect with ChatGPT* in Aula | Uses the official Codex CLI. Aula can download it for you and checks its SHA-256. |
-| A model on your computer | Nothing. Aula checks how much RAM your computer has and suggests a model that fits | One click downloads the official `llama.cpp` server and a verified model (from about 1 GB to tens of GB, depending on your computer). After that it's free and works offline. Ollama and LM Studio are detected too. |
+| A model on your computer | Nothing. Aula checks how much RAM your computer has and suggests a model that fits | One click downloads the official `llama.cpp` server and a verified model (from about 1 GB to tens of GB, depending on your computer). After that it's free and works offline. Ollama and LM Studio are detected too, with built-in LM Studio control (load/unload models, context presets, custom port and model downloads). |
 | An API key | A key from Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq, xAI, Xiaomi MiMo, OpenCode Zen or any OpenAI-compatible service | You pay the provider directly. Aula shows what you've spent and can stop at a daily limit. Keys are encrypted with your system's keychain. |
 
 OpenCode works too, if it's installed and signed in.

@@ -59,7 +59,7 @@ beforeAll(async () => {
 
   const { handle } = await import('../rpc')
   const note = (method: string) => (args: unknown, ctx: { remote?: { deviceId: string } }) => { seen.push({ method, args, device: ctx.remote?.deviceId }); return { src: 'aula-asset://pack/curso/assets/fig.png' } }
-  for (const m of ['courses.list', 'chat.send', 'create.addFiles', 'documents.import', 'settings.update', 'ai.setKey', 'ai.configure', 'ai.choose', 'ai.choices', 'memory.add', 'memory.forget', 'memory.clear', 'memory.export', 'data.deleteAll', 'data.exportAll']) handle(m as never, note(m) as never)
+  for (const m of ['courses.list', 'chat.send', 'create.addFiles', 'documents.import', 'settings.update', 'ai.setKey', 'ai.configure', 'ai.choose', 'ai.choices', 'lmstudio.setPort', 'lmstudio.load', 'memory.add', 'memory.forget', 'memory.clear', 'memory.export', 'data.deleteAll', 'data.exportAll', 'platforms.add']) handle(m as never, note(m) as never)
 
   const { DeviceRegistry } = await import('@main/services/remote/devices')
   const { UploadStore } = await import('@main/services/remote/uploads')
@@ -79,6 +79,7 @@ describe('servidor remoto', () => {
     })
     expect(await status({ host: 'evil.example' })).toBe(421) // otra página que apunta su nombre a 127.0.0.1
     expect(await status({ host: 'aula-mac', 'x-aula-proxy-key': 'otra' })).toBe(421)
+    expect(await status({ host: 'aula-mac', 'x-aula-proxy-key': 'é'.repeat(KEY.length) })).toBe(421)
     expect(await status({ host: 'aula-mac', 'x-aula-proxy-key': KEY })).toBe(200)
     expect(await status({})).toBe(200)
   })
@@ -118,9 +119,10 @@ describe('servidor remoto', () => {
     const html = await page.text()
     expect(page.status).toBe(200)
     expect(html).toMatch(/<head><meta name="viewport"[^>]+viewport-fit=cover">.*<script src="\/remote-bridge\.js"><\/script>/)
-    // un solo «viewport» (el de la página de escritorio se quita), sin zoom
+    // un solo «viewport» (el de la página de escritorio se quita), permitiendo zoom táctil (WCAG 1.4.4)
     expect(html.match(/name="viewport"/g)).toHaveLength(1)
-    expect(html).toContain('maximum-scale=1')
+    expect(html).not.toContain('maximum-scale=1')
+    expect(html).not.toContain('user-scalable=no')
     expect(html).not.toContain('http-equiv')
     const csp = page.headers.get('content-security-policy') ?? ''
     expect(csp).toContain("default-src 'self'")
@@ -204,6 +206,15 @@ describe('servidor remoto', () => {
     expect([whole.status, whole.headers.get('content-type'), await whole.text()]).toEqual([200, 'image/png', '0123456789'])
     const part = await get('/asset/pack/curso/assets/fig.png', { cookie, range: 'bytes=2-5' })
     expect([part.status, part.headers.get('content-range'), await part.text()]).toEqual([206, 'bytes 2-5/10', '2345'])
+    expect(part.headers.get('content-security-policy')).toContain('sandbox')
+    expect(part.headers.get('referrer-policy')).toBe('no-referrer')
+    // formatos web activos (.html/.js) nunca se sirven inline same-origin: van como descarga aislada
+    writeFileSync(join(base, 'Aula', 'Packs', 'curso', 'assets', 'evil.html'), '<script>alert(1)</script>')
+    const htmlAsset = await get('/asset/pack/curso/assets/evil.html', { cookie })
+    expect(htmlAsset.status).toBe(200)
+    expect(htmlAsset.headers.get('content-type')).toBe('application/octet-stream')
+    expect(htmlAsset.headers.get('content-disposition')).toBe('attachment')
+    expect(htmlAsset.headers.get('content-security-policy')).toContain('sandbox')
     expect((await get('/asset/pack/curso/assets/fig.png', { cookie, range: 'bytes=50-60' })).status).toBe(416)
     for (const bad of ['/asset/pack/curso/%2e%2e/%2e%2e/settings.json', '/asset/pack/..%2f..%2fsettings.json', '/asset/settings.json', '/asset/pack/curso/assets/no-existe.png'])
       expect((await get(bad, { cookie })).status, bad).toBe(404)
@@ -495,5 +506,62 @@ describe('servidor remoto en Windows: mismos controles que en Mac, sin propietar
     emit('calendar.changed' as never, {} as never)
     expect(await until(r, 'calendar.changed')).not.toContain('989898')
     await r.cancel()
+  })
+
+  it('el permiso opcional manageAI en Windows habilita gestión de IA/LM Studio sin abrir plataformas ni borrado de datos', async () => {
+    const c = await pair(false)
+    const dev = reg.list().at(-1)!
+    expect(reg.setManageAI(dev.id, true)).toBe(true)
+    const page = await (await fetch(wurl + '/', { headers: { cookie: c } })).text()
+    expect(page).toContain('<meta name="aula-ai-admin" content="1">')
+    expect(page).not.toContain('aula-device')
+    seen = []
+    const okKey = await (await fetch(wurl + '/rpc', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c }, body: JSON.stringify({ method: 'ai.setKey', args: { providerId: 'deepseek', key: 'sk-1234567890abcdef' } }) })).json() as { ok: boolean }
+    expect(okKey.ok).toBe(true)
+    const okPort = await (await fetch(wurl + '/rpc', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c }, body: JSON.stringify({ method: 'lmstudio.setPort', args: { port: 1235 } }) })).json() as { ok: boolean }
+    expect(okPort.ok).toBe(true)
+    const deniedData = await (await fetch(wurl + '/rpc', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c }, body: JSON.stringify({ method: 'data.deleteAll' }) })).json() as { ok: boolean; error?: { code: string } }
+    expect(deniedData.error?.code).toBe('forbidden')
+    const deniedPlatform = await (await fetch(wurl + '/rpc', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c }, body: JSON.stringify({ method: 'platforms.add', args: { url: 'https://campus.example' } }) })).json() as { ok: boolean; error?: { code: string } }
+    expect(deniedPlatform.error?.code).toBe('forbidden')
+    expect(seen.map((s) => s.method)).toEqual(['ai.setKey', 'lmstudio.setPort'])
+    // El evento dirigido de permisos llega solo al dispositivo concreto
+    const r = await open(c)
+    srv.notifyDevice(dev.id, 'remote.permissions', { manageAI: false })
+    expect(await until(r, 'remote.permissions')).toContain('"manageAI":false')
+    await r.cancel()
+  })
+})
+
+describe('servidor remoto en Linux: textos de Linux y meta aula-host=linux', () => {
+  let srv: import('./server').RemoteServer
+  let reg: import('@main/services/remote/devices').DeviceRegistry
+  let lurl = ''
+
+  beforeAll(async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aula-remote-linux-'))
+    const renderer = join(dir, 'renderer')
+    mkdirSync(renderer, { recursive: true })
+    writeFileSync(join(renderer, 'index.html'), '<!doctype html><html><head><title>Aula</title></head><body></body></html>')
+    const { DeviceRegistry } = await import('@main/services/remote/devices')
+    const { UploadStore } = await import('@main/services/remote/uploads')
+    const { RemoteServer } = await import('./server')
+    reg = new DeviceRegistry(join(dir, 'devices.json'))
+    srv = new RemoteServer({ devices: reg, uploads: new UploadStore(join(dir, 'uploads'), { grant: () => true }), rendererRoot: renderer, language: () => 'es', version: '9.9.9', proxyKey: KEY, host: 'linux' })
+    lurl = `http://127.0.0.1:${await srv.start()}`
+  })
+  afterAll(async () => { await srv.stop() })
+
+  it('muestra la página de vincular de Linux, inyecta aula-host=linux y bloquea RPC de escritorio con texto de Linux', async () => {
+    const pairHtml = await (await fetch(lurl + '/pair')).text()
+    expect(pairHtml).toContain('equipo Linux')
+    expect(pairHtml).not.toContain('En tu Mac')
+    const { code } = reg.startPairing()
+    const pairRes = await fetch(lurl + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Pixel', platform: 'android' }) })
+    const c = (pairRes.headers.get('set-cookie') ?? '').split(';')[0]
+    const page = await (await fetch(lurl + '/', { headers: { cookie: c } })).text()
+    expect(page).toContain('<meta name="aula-host" content="linux"><script src="/remote-bridge.js">')
+    const denied = await (await fetch(lurl + '/rpc', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c }, body: JSON.stringify({ method: 'ai.setKey', args: { providerId: 'deepseek', key: 'sk-1234567890abcdef' } }) })).json() as { error?: { code: string; message: string } }
+    expect(denied.error).toMatchObject({ code: 'forbidden', message: expect.stringContaining('Linux') })
   })
 })

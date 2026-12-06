@@ -3,7 +3,7 @@
 // dura cada petición (así el apagado por inactividad nunca corta una respuesta). Ollama y LM Studio ya son compatibles con
 // OpenAI y los atiende la capa de IA con sus presets; aquí solo se aporta su detección (servers.ts).
 import type { AIProviderConfig, AIProviderKind } from '@shared/settings/ai'
-import type { ChatRequest, ChatResponse } from '@shared/ai/types'
+import type { ChatRequest, ChatResponse, ModelInfo } from '@shared/ai/types'
 import type { InstalledLocalModel } from '@shared/agents'
 import { tr } from '@shared/ai/i18n'
 import { settingsPath } from '@shared/settings/sections'
@@ -123,13 +123,32 @@ export function probeAulaLocal(service: LocalAIService): { available: boolean; r
   return { available: true, models: installed.map((m) => m.alias) }
 }
 
+export async function listAulaLocalModels(service: LocalAIService): Promise<ModelInfo[]> {
+  return service.installed().map((m): ModelInfo => ({
+    id: m.alias,
+    displayName: m.card.name,
+    contextLength: m.contextTokens,
+    supportsTools: m.card.capabilities.includes('tools'),
+    supportsVision: m.card.capabilities.includes('vision') && !!m.projector,
+    isFree: true
+  }))
+}
+
 export type LocalProviderRegistrar = (
   kind: AIProviderKind,
   factory: (config: AIProviderConfig, ctx: { deps: ProviderDeps }) => ChatModel,
-  options?: { probe?: (config: AIProviderConfig) => { available: boolean; reason?: string; models?: string[] }; probeTTLms?: number }
+  options?: {
+    probe?: (config: AIProviderConfig) => { available: boolean; reason?: string; models?: string[] }
+    listModels?: (config: AIProviderConfig) => Promise<ModelInfo[]>
+    probeTTLms?: number
+  }
 ) => unknown
 
 /** Registra el motor de Aula en el registro de la capa de IA: `registerLocalProviders(registerProviderFactory, servicio)`. */
 export function registerLocalProviders(register: LocalProviderRegistrar, service: LocalAIService): void {
-  register('aula-local', (config, ctx) => createAulaLocalChatModel(config, service, ctx?.deps), { probe: () => probeAulaLocal(service), probeTTLms: 10_000 })
+  register('aula-local', (config, ctx) => createAulaLocalChatModel(config, service, ctx?.deps), {
+    probe: () => probeAulaLocal(service),
+    listModels: () => listAulaLocalModels(service),
+    probeTTLms: 10_000
+  })
 }

@@ -13,7 +13,7 @@ import { IDs } from '@engine/base/ids'
 import { SecretMask } from '@engine/platforms'
 import { tr } from '@shared/ai/i18n'
 import { AulaError } from '../errors'
-import { readJSON, writeFileAtomic, writeJSONAtomic } from '../fs'
+import { backupPath, readWithBackup, writeFileAtomic, writeJSONAtomic } from '../fs'
 import { log } from '../log'
 import { secrets as defaultSecrets, type SecretStore } from '../secrets'
 import { CalendarFeedError, fetchICSBytes, type FetchLike } from './feeds'
@@ -133,6 +133,7 @@ export class CalendarSubscriptions implements SubscriptionEventSource {
   private readonly newID: () => string
   private parsed = new Map<string, { at: number; events: CampusEvent[] }>()
   private inflight = new Map<string, Promise<CalendarSubscriptionView>>()
+  private adding = new Map<string, Promise<CalendarSubscriptionView>>()
 
   constructor(opts: CalendarSubscriptionsOptions) {
     this.root = opts.root
@@ -149,14 +150,24 @@ export class CalendarSubscriptions implements SubscriptionEventSource {
   // MARK: Archivo
 
   private read(): SubscriptionRecord[] {
-    const raw = readJSON<Partial<SubscriptionsFile>>(this.fileURL)
-    const list = Array.isArray(raw?.subscriptions) ? raw.subscriptions : []
+    if (!existsSync(this.fileURL) && !existsSync(backupPath(this.fileURL))) return []
+    const res = readWithBackup(this.fileURL, (text) => {
+      const raw = JSON.parse(text) as Partial<SubscriptionsFile>
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('calendar-subscriptions.json no es un objeto')
+      return raw
+    })
+    if (!res) {
+      log.warn('[calendario] calendar-subscriptions.json no se pudo leer y no hay copia anterior (.bak)')
+      return []
+    }
+    if (res.fromBackup) log.warn('[calendario] calendar-subscriptions.json estaba dañado; recuperado desde .bak')
+    const list = Array.isArray(res.value.subscriptions) ? res.value.subscriptions : []
     return list.filter((r): r is SubscriptionRecord => !!r && typeof r === 'object' && isSubscriptionID(r.id) && typeof r.name === 'string')
       .map((r) => ({ ...r, host: typeof r.host === 'string' ? r.host : '?', added: typeof r.added === 'string' ? r.added : this.now().toISOString(), events: typeof r.events === 'number' ? r.events : 0 }))
   }
 
   private write(list: SubscriptionRecord[]): void {
-    writeJSONAtomic(this.fileURL, { schema: 1, subscriptions: list } satisfies SubscriptionsFile)
+    writeJSONAtomic(this.fileURL, { schema: 1, subscriptions: list } satisfies SubscriptionsFile, true, { backup: true })
   }
 
   private update(id: string, fn: (r: SubscriptionRecord) => void): SubscriptionRecord {
@@ -225,12 +236,26 @@ export class CalendarSubscriptions implements SubscriptionEventSource {
   async add(input: CalendarSubscribeInput): Promise<CalendarSubscriptionView> {
     const url = typeof input?.url === 'string' ? normalizeFeedURL(input.url) : null
     if (!url) throw SubscriptionErrors.invalidURL()
+    const key = url.toLowerCase()
+    const running = this.adding.get(key)
+    if (running) return running
+    const task = this.doAdd(url, input).finally(() => this.adding.delete(key))
+    this.adding.set(key, task)
+    return task
+  }
+
+  private async doAdd(url: string, input: CalendarSubscribeInput): Promise<CalendarSubscriptionView> {
     const list = this.read()
     if (list.length >= MAX_SUBSCRIPTIONS) throw SubscriptionErrors.tooMany()
     const store = this.secrets()
     const same = list.find((r) => store.get(subscriptionSecretKey(r.id))?.toLowerCase() === url.toLowerCase())
     if (same) throw SubscriptionErrors.duplicate(same.name)
     const data = await fetchICSBytes(url, { fetch: this.fetch, now: this.now(), timeZone: this.tz })
+    // Comprobar de nuevo tras la red por si otra llamada ya añadió el mismo enlace o se llegó al tope
+    const latest = this.read()
+    if (latest.length >= MAX_SUBSCRIPTIONS) throw SubscriptionErrors.tooMany()
+    const dupAfter = latest.find((r) => store.get(subscriptionSecretKey(r.id))?.toLowerCase() === url.toLowerCase())
+    if (dupAfter) throw SubscriptionErrors.duplicate(dupAfter.name)
     const id = this.newID()
     const now = this.now().toISOString()
     const name = cleanName(input.name) ?? calendarNameOf(data) ?? feedHost(url)
@@ -240,7 +265,7 @@ export class CalendarSubscriptions implements SubscriptionEventSource {
     store.set(subscriptionSecretKey(id), url)
     writeFileAtomic(this.cacheFile(id), data)
     this.parsed.set(id, { at: this.now().getTime(), events })
-    this.write([...this.read(), r])
+    this.write([...latest, r])
     log.info(`[calendario] suscripción nueva (${id}: ${SecretMask.url(url)}, ${events.length} eventos)`)
     return toView(r)
   }
@@ -303,6 +328,8 @@ export class CalendarSubscriptions implements SubscriptionEventSource {
         x.errorCode = limit?.code ?? 'not_a_calendar'
       }))
     }
+    // Si la suscripción se borró mientras se descargaba, no dejamos un .ics huérfano ni eventos en memoria
+    if (!this.read().some((x) => x.id === id)) throw SubscriptionErrors.notFound()
     // lo nuevo sustituye a lo de antes (lo quitado en el calendario original desaparece; lo marcado como hecho sigue por su id)
     writeFileAtomic(this.cacheFile(id), data)
     this.parsed.set(id, { at: this.now().getTime(), events })

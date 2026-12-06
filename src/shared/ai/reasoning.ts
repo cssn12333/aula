@@ -122,16 +122,18 @@ function claude(m: string): ReasoningCapabilities | undefined {
  * Las CLIs Codex y OpenCode dependen de su catálogo: no se confunden sus variantes con los parámetros de una API.
  */
 export function knownReasoningCapabilities(model: string, provider: ReasoningProviderInfo): ReasoningCapabilities | undefined {
-  if (!model) return undefined
-  const host = hostOf(provider.baseURL)
-  const m = model.toLowerCase()
   const basic = ['low', 'medium', 'high']
   const extended = [...basic, 'xhigh', 'max']
-  if (provider.kind === 'codex-cli' || provider.kind === 'opencode-cli' || provider.kind === 'agy-cli' || provider.kind === 'aula-local') return undefined
   if (provider.kind === 'claude-cli') {
+    if (!model) return reasoningCaps(extended)
+    const m = model.toLowerCase()
     if (['opus', 'sonnet', 'haiku', 'fable'].includes(m)) return reasoningCaps(extended)
     return claude(m)
   }
+  if (!model) return undefined
+  const host = hostOf(provider.baseURL)
+  const m = model.toLowerCase()
+  if (provider.kind === 'codex-cli' || provider.kind === 'opencode-cli' || provider.kind === 'agy-cli' || provider.kind === 'aula-local') return undefined
   if (host === 'api.openai.com') {
     if (matches(m, ['gpt-6.1-sol', 'gpt-6-astra'])) return reasoningCaps(extended)
     if (matches(m, ['gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.6'])) {

@@ -73,9 +73,10 @@ export function ThemeProvider({ mode, motion, textScale = 1, children }: { mode:
     const root = document.documentElement
     root.classList.toggle('dark', dark)
     root.classList.toggle('reduce-motion', reducedMotion)
+    root.classList.toggle('motion-full', motion === 'full')
     root.style.fontSize = `${rootFontSize(textScale, osScale)}px`
     document.body.style.fontSize = 'inherit'
-  }, [dark, reducedMotion, textScale, osScale])
+  }, [dark, reducedMotion, motion, textScale, osScale])
 
   const value = useMemo(() => ({ dark, reducedMotion, mode }), [dark, reducedMotion, mode])
   return (
@@ -89,4 +90,9 @@ export function ThemeProvider({ mode, motion, textScale = 1, children }: { mode:
 
 export function useTheme(): ThemeState {
   return useContext(ThemeContext)
+}
+
+/** Comportamiento de scroll que respeta «Reducir movimiento». */
+export function scrollBehavior(): ScrollBehavior {
+  return typeof document !== 'undefined' && document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth'
 }

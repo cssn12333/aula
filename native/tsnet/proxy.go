@@ -63,15 +63,32 @@ const (
 // they reach Aula. The monitor fills the owner in while the node is running
 // and clears it otherwise, so the gate fails closed.
 type ownerGate struct {
-	mu    sync.Mutex
-	id    tailcfg.UserID
-	login string
+	mu         sync.Mutex
+	id         tailcfg.UserID
+	login      string
+	loggingOut bool
 }
 
 func (g *ownerGate) set(id tailcfg.UserID, login string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.loggingOut && id != 0 {
+		return
+	}
 	g.id, g.login = id, login
+}
+
+func (g *ownerGate) beginLogout() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.loggingOut = true
+	g.id, g.login = 0, ""
+}
+
+func (g *ownerGate) endLogout() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.loggingOut = false
 }
 
 func (g *ownerGate) get() (tailcfg.UserID, string) {
@@ -91,7 +108,10 @@ func (g *ownerGate) allows(who *apitype.WhoIsResponse) (bool, string) {
 	if who.Node.IsTagged() {
 		return false, refuseTagged
 	}
-	if who.UserProfile.ID != owner {
+	if who.UserProfile.ID != owner ||
+		(!who.Node.User.IsZero() && who.Node.User != owner) ||
+		!who.Node.Sharer.IsZero() ||
+		(who.Node.Hostinfo.Valid() && who.Node.Hostinfo.ShareeNode()) {
 		return false, refuseOtherUser
 	}
 	return true, ""
@@ -129,6 +149,17 @@ func (r *refusalReporter) note(who *apitype.WhoIsResponse, why string) {
 	if prev, ok := r.last[key]; ok && t.Sub(prev) < refusalEvery {
 		r.mu.Unlock()
 		return
+	}
+	// Evita crecimiento sin límite si llegan muchos pares distintos.
+	if len(r.last) >= 256 {
+		for k, ts := range r.last {
+			if t.Sub(ts) >= refusalEvery {
+				delete(r.last, k)
+			}
+		}
+		if len(r.last) >= 256 {
+			clear(r.last)
+		}
 	}
 	r.last[key] = t
 	r.mu.Unlock()

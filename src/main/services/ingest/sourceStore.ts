@@ -5,11 +5,12 @@
 //   pack.json → sources[]        registro del material (con cerrojo y escritura atómica)
 //   sources/index.json           índice de búsqueda, reconstruido
 import { isMediaKind } from '@shared/ingest'
+import { randomBytes } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { IDs } from '@engine/base/ids'
 import type { IngestResult, SourceChunk, SourceKind, SourceMeta, SourcePage, SourceTrust } from '@shared/ingest'
-import { writeFileAtomic } from '../fs'
+import { renameOver, writeFileAtomic } from '../fs'
 import { rebuildCourseIndex } from '../search/course'
 import { PackStore } from '../store/packStore'
 import { SafePath } from '../store/safePath'
@@ -100,7 +101,16 @@ export function saveIngestedSource(packDir: string, result: IngestResult, option
     const name = basename(options.originalPath)
     if (SafePath.isComponent(name)) {
       const dest = join(dir, name)
-      if (!existsSync(dest)) cpSync(options.originalPath, dest, { dereference: true })
+      if (!existsSync(dest)) {
+        const tmp = join(dir, `.${name}.${randomBytes(4).toString('hex')}.tmp`)
+        try {
+          cpSync(options.originalPath, tmp, { dereference: true })
+          renameOver(tmp, dest)
+        } catch (err) {
+          try { rmSync(tmp, { force: true }) } catch { /* nada */ }
+          throw err
+        }
+      }
       meta.filename = name
     }
   }

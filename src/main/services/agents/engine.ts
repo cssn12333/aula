@@ -202,6 +202,7 @@ export async function runCLI(invocation: CLIInvocation, parser: CLIEventParser, 
     proc.terminate(1000)
   }
   signal?.addEventListener('abort', onAbort, { once: true })
+  if (signal?.aborted) onAbort()
 
   const handle = (line: string): void => {
     if (violation !== undefined || stoppedByParser) return // tras una violación o un corte se descarta todo lo demás

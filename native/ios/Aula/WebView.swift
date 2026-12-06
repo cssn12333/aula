@@ -25,6 +25,8 @@ struct PageLook: Equatable {
 struct WebEvents {
     /// No cargó (el túnel se cerró, el Mac se durmió).
     var failed: @MainActor () -> Void = {}
+    /// La página ya pintó (o terminó de cargar) en el túnel actual.
+    var didPaint: @MainActor () -> Void = {}
     /// «Abrir otra Aula» (Ajustes → Acerca de).
     var switchAula: @MainActor () -> Void = {}
     /// Cómo se ve la página y si el sistema está en oscuro.
@@ -106,6 +108,9 @@ struct WebView: PlatformViewRepresentable {
         Self.install(on: controller, textScale: context.coordinator.textScale, supportLink: context.coordinator.supportLink)
         let view = AulaWebView(frame: .zero, configuration: config)
         view.onSystemStyle = { [weak coordinator = context.coordinator] dark in coordinator?.systemChanged(dark) }
+        view.onDidBecomeActive = { [weak view, weak coordinator = context.coordinator] in
+            if let view { coordinator?.becameActive(view) }
+        }
         // el tamaño del texto del sistema cambió (Ajustes → Pantalla y brillo): a la página de ahora y a las que se carguen
         view.onTextScale = { [weak view, weak coordinator = context.coordinator] scale in
             coordinator?.textScale = scale
@@ -167,7 +172,7 @@ struct WebView: PlatformViewRepresentable {
     }
     #endif
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
         var events: WebEvents
         private var shown: URL?
         /// Lo último que dijo la página de cómo se ve (se vuelve a contar si el sistema cambia de claro a oscuro).
@@ -179,6 +184,11 @@ struct WebView: PlatformViewRepresentable {
         /// Lo que se pone en cada página y el tamaño del texto que lleva: se vuelve a poner si cambia la tienda.
         fileprivate weak var scripts: WKUserContentController?
         fileprivate var textScale = 1.0
+        /// Control de recuperación cuando iOS mata el proceso WebContent (tope anti-bucle y recarga diferida al primer plano).
+        private var terminationTimes: [Date] = []
+        private var needsReloadOnActive = false
+        private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+        private weak var lastWebView: WKWebView?
 
         init(events: WebEvents, supportLink: Bool) {
             self.events = events
@@ -218,6 +228,7 @@ struct WebView: PlatformViewRepresentable {
                 (message.webView as? AulaWebView)?.recheckSystem()
                 #endif
                 events.look(look, systemDark(message.webView))
+                if shown != nil { events.didPaint() }
             }
         }
 
@@ -277,12 +288,73 @@ struct WebView: PlatformViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            lastWebView = webView
             guard let url = action.request.url else { return decisionHandler(.cancel) }
+            if action.shouldPerformDownload, isTunnel(url) || url.scheme == "blob" || url.scheme == "data" {
+                return decisionHandler(.download)
+            }
             if isTunnel(url) || url.scheme == "about" || url.scheme == "blob" { return decisionHandler(.allow) }
             // un enlace de fuera (una fuente citada, una página): en el navegador del sistema, y solo si es web
             if action.targetFrame?.isMainFrame != false, url.scheme == "https" || url.scheme == "http" { openOutside(url) }
             decisionHandler(.cancel)
         }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+            lastWebView = webView
+            if let url = response.response.url, (isTunnel(url) || url.scheme == "blob") {
+                let disp = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+                if disp.contains("attachment") || !response.canShowMIMEType {
+                    return decisionHandler(.download)
+                }
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            lastWebView = webView
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            lastWebView = webView
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
+            let safe = suggestedFilename.isEmpty ? "aula-export" : URL(fileURLWithPath: suggestedFilename).lastPathComponent
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aula-downloads", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(safe)")
+            downloadDestinations[ObjectIdentifier(download)] = dest
+            completionHandler(dest)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            guard let url = downloadDestinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
+            #if canImport(UIKit)
+            guard let presenter = Self.topViewController(from: lastWebView?.window?.rootViewController) else { return }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            if let pop = sheet.popoverPresentationController, let view = lastWebView {
+                pop.sourceView = view
+                pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+            }
+            presenter.present(sheet, animated: true)
+            #endif
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            if let url = downloadDestinations.removeValue(forKey: ObjectIdentifier(download)) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        #if canImport(UIKit)
+        private static func topViewController(from root: UIViewController?) -> UIViewController? {
+            var top = root
+            while let presented = top?.presentedViewController { top = presented }
+            return top
+        }
+        #endif
 
         /// Enlaces que piden ventana nueva: fuera, no dentro.
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -304,12 +376,21 @@ struct WebView: PlatformViewRepresentable {
 
         /// Una página nueva: ella dirá si tiene adónde volver (la de vincular, no).
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            lastWebView = webView
             #if canImport(UIKit)
-            (webView as? AulaWebView)?.pageCanGoBack = false
+            let aulaView = webView as? AulaWebView
+            aulaView?.pageCanGoBack = false
+            aulaView?.syncKeyboardClass()
             // hasta que la página diga que es la interfaz de Aula, se desplaza como cualquier página
             lockScroll = false
             webView.scrollView.isScrollEnabled = true
             #endif
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if shown != nil, let url = webView.url, isTunnel(url) {
+                events.didPaint()
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -328,9 +409,43 @@ struct WebView: PlatformViewRepresentable {
             events.failed()
         }
 
-        /// iOS cerró el proceso de la página (memoria): se vuelve a cargar.
+        /// iOS cerró el proceso de la página (memoria): reinicia estado, aplaza si está en fondo y corta bucles.
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            webView.reload()
+            #if canImport(UIKit)
+            lockScroll = false
+            webView.scrollView.isScrollEnabled = true
+            (webView as? AulaWebView)?.pageCanGoBack = false
+            if UIApplication.shared.applicationState == .background {
+                needsReloadOnActive = true
+                return
+            }
+            #endif
+            recoverTerminated(webView)
+        }
+
+        func becameActive(_ webView: WKWebView) {
+            guard needsReloadOnActive else { return }
+            needsReloadOnActive = false
+            recoverTerminated(webView)
+        }
+
+        private func recoverTerminated(_ webView: WKWebView) {
+            guard shown != nil else { return }
+            let now = Date()
+            terminationTimes = terminationTimes.filter { now.timeIntervalSince($0) < 30 }
+            terminationTimes.append(now)
+            if terminationTimes.count > 3 {
+                terminationTimes.removeAll()
+                shown = nil
+                events.failed()
+                return
+            }
+            if webView.url != nil {
+                webView.reload()
+            } else if let base = shown {
+                shown = nil
+                show(base, in: webView)
+            }
         }
     }
 }
@@ -359,6 +474,7 @@ final class AulaWebView: WKWebView {
     /// Aula: si no, con Aula en «como el sistema» nunca se enteraría de un cambio.
     private(set) var systemDark = false
     var onSystemStyle: (@MainActor (Bool) -> Void)?
+    var onDidBecomeActive: (@MainActor () -> Void)?
     private var sceneWatch: (scene: UIWindowScene, token: any UITraitChangeRegistration)?
     /// La interfaz tiene adónde volver: se puede deslizar desde el borde izquierdo, como en las apps del iPhone. Lo dice
     /// ella (setCanGoBack) o su historial: mientras tiene algo que deshacer deja una entrada de guarda (deviceBack.ts).
@@ -459,7 +575,23 @@ final class AulaWebView: WKWebView {
         }
         guard open != imeOpen else { return }
         imeOpen = open
-        evaluateJavaScript("document.documentElement && document.documentElement.classList.toggle('ime-open', \(open)); void 0", completionHandler: nil)
+        syncKeyboardClass()
+    }
+
+    func syncKeyboardClass() {
+        evaluateJavaScript("document.documentElement && document.documentElement.classList.toggle('ime-open', \(imeOpen)); void 0", completionHandler: nil)
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil, let watch = sceneWatch {
+            watch.scene.unregisterForTraitChanges(watch.token)
+            sceneWatch = nil
+        }
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     override func layoutSubviews() {
@@ -513,6 +645,7 @@ final class AulaWebView: WKWebView {
 
     @objc private func becameActive() {
         recheckSystem()
+        onDidBecomeActive?()
     }
 
     /// Vuelve a leer el tema del sistema (la app pinta lo nativo en la ventana, así que la escena lo dice siempre).

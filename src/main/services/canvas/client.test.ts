@@ -183,6 +183,17 @@ describe('módulos, anuncios, próximas fechas y archivos', () => {
     const h2 = fakeHttp({ [dl]: html(dl, '<html>login</html>') })
     await expect(client(h2).downloadFile({ id: '7', displayName: 'Tema.pdf' })).rejects.toMatchObject({ code: 'needs_sign_in' })
   })
+
+  it('bloquea degradación HTTPS→HTTP o cambio de puerto en redirecciones con credenciales', async () => {
+    const u = API('users/self/profile')
+    const hHttp = fakeHttp({ [u]: redirectTo(u, 'http://uni.instructure.com/api/v1/users/self/profile') })
+    await expect(client(hHttp, { token: 't'.repeat(30) }).profile()).rejects.toMatchObject({ code: 'canvas_token_invalid' })
+    const hPort = fakeHttp({ [u]: redirectTo(u, 'https://uni.instructure.com:8443/api/v1/users/self/profile') })
+    await expect(client(hPort, { token: 't'.repeat(30) }).profile()).rejects.toMatchObject({ code: 'canvas_token_invalid' })
+    const dl = `${O}/files/7/download?download_frd=1`
+    const hDlHttp = fakeHttp({ [dl]: redirectTo(dl, 'http://uni.instructure.com/files/7') })
+    await expect(client(hDlHttp, { token: 't'.repeat(30) }).downloadFile({ id: '7', displayName: 'Tema.pdf' })).rejects.toMatchObject({ code: 'canvas_unexpected' })
+  })
 })
 
 describe('piezas de Canvas', () => {

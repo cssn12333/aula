@@ -287,10 +287,12 @@ creates the tag and a tag-triggered build would upload untested installers over 
 
 1. **prepare**: checks `VERSION`, `CHANGELOG.md`, the notes and `releaseInfo`; stops if `v<version>` is already
    published or if its draft already has files (it never replaces installers); otherwise creates the empty draft
-   (English notes, title from `releaseInfo`), so the three builds don't race to create it;
-2. **build** on Windows and Linux (with the Linux Tailscale sidecar, checked before anything is uploaded) and uploads
+   (English notes, title from `releaseInfo`), so the builds don't race to create it;
+2. **gate**: runs typecheck, unit tests, release metadata tests, secret scan and `npm audit --audit-level=high` on Linux
+   before any platform builds or uploads;
+3. **build** on Windows and Linux (building and checking both Linux and Windows Tailscale sidecars before anything is uploaded) and uploads
    each system's files to that draft (`releaseType: draft`);
-3. **verify**: downloads the draft and runs `scripts/release-verify.mjs` on it (every `latest*.yml` against the SHA-512
+4. **verify**: downloads the draft and runs `scripts/release-verify.mjs` on it (every `latest*.yml` against the SHA-512
    of its files), says which files still have to come from the Mac (`latest-mac.yml`, the APK) and checks the update
    signatures.
 

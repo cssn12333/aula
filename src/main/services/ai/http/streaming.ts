@@ -98,7 +98,8 @@ export async function performStreaming(a: PerformArgs): Promise<void> {
   const { context: ctx, tracker, signal, decoder, emit } = a
   let res: Response
   try {
-    res = await a.fetch(a.url, { ...a.init, signal })
+    // redirect: 'error' impide redirecciones SSRF/downgrade y fuga de cabeceras con claves (p. ej. x-api-key)
+    res = await a.fetch(a.url, { ...a.init, redirect: 'error', signal })
   } catch (err) {
     throw failure(err, false, ctx, signal)
   }

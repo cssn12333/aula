@@ -6,7 +6,7 @@ import { SUPPORT_AGAIN_EVENT } from '@renderer/lib/supportLink'
 import type { AppCommand } from '@shared/ipc/contract'
 import type { AssistantNavigateTarget } from '@shared/assistant/types'
 import { navigate, useNav } from '../router'
-import { usePalette } from './CommandPalette'
+import { usePalette } from './paletteStore'
 import { TOGGLE_SIDEBAR_EVENT } from './Sidebar'
 
 export function AppCommands() {

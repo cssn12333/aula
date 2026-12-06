@@ -25,7 +25,6 @@ dependencies) next to the app.
 | [highlight.js](https://highlightjs.org) | Code highlighting | BSD-3-Clause |
 | [PDF.js](https://mozilla.github.io/pdf.js/) (`pdfjs-dist`), with its standard fonts (Foxit, Liberation), CMaps (Adobe) and ICC profiles | Reading and rendering PDFs | Apache-2.0 (Foxit fonts: BSD-3-Clause · Liberation fonts: SIL OFL 1.1 · CMaps: BSD-3-Clause, Adobe) |
 | [Tesseract.js](https://github.com/naptha/tesseract.js) and `tesseract.js-core` (the [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR engine and [Leptonica](http://www.leptonica.org), compiled to WebAssembly together with libjpeg, libtiff, libwebp, giflib, libpng and zlib) | OCR of photos and scanned pages | Apache-2.0 (Leptonica: BSD-2-Clause · libjpeg: IJG · libtiff: libtiff license · libwebp: BSD-3-Clause · giflib: MIT · libpng and zlib: their own permissive licenses; full notices in `THIRD_PARTY_LICENSES.txt`) |
-| [Mammoth](https://github.com/mwilliamson/mammoth.js) | Reading Word documents | BSD-2-Clause |
 | [docx](https://docx.js.org) | Exporting Word documents | MIT |
 | [JSZip](https://stuk.github.io/jszip/) | Course archives, Office and EPUB files | MIT (dual MIT / GPL-3.0; used under MIT) |
 | [Readability](https://github.com/mozilla/readability) | Extracting the text of web pages | Apache-2.0 |

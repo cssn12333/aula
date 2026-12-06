@@ -164,7 +164,10 @@ function HealthRow({ issue }: { issue: AutomationHealthIssue }) {
   const elsewhere = settingsElsewhere(api.role)
   if (elsewhere && (issue.kind === 'noAI' || issue.kind === 'budget')) {
     fix = null
-    detail = `${detail} ${t(elsewhere === 'mac' ? 'health.onMac' : 'health.onServer')}`
+    const hostKey = elsewhere === 'mac'
+      ? (api.host === 'windows' ? 'health.onWin' : api.host === 'linux' ? 'health.onLinux' : 'health.onMac')
+      : 'health.onServer'
+    detail = `${detail} ${t(hostKey)}`
   }
   return (
     <div className="mt-4 rounded-[14px] bg-fill1 px-3.5 py-3 flex items-start gap-2.5">

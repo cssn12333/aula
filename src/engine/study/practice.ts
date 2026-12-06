@@ -123,7 +123,7 @@ export const PracticeQueue = {
   },
 
   /** El ejercicio que conviene ahora en el hueco `slot` de una sesión adaptativa. undefined = se deja el que había. */
-  refill(slot: number, session: readonly Exercise[], pack: Pack, skillsInput: SkillsInput, progress: StudyProgress, request: PracticeRequest,
+  refill(slot: number, session: readonly Exercise[], _pack: Pack, skillsInput: SkillsInput, progress: StudyProgress, request: PracticeRequest,
     opts: PracticeOptions = {}, instantiate: Instantiate = defaultInstantiate): Exercise | undefined {
     if (!PracticeQueue.isAdaptive(request) || slot < 0 || slot >= session.length) return undefined
     const now = opts.now ?? new Date()

@@ -7,11 +7,12 @@
 //     reminders.json     Electron: recordatorios de estudio ya avisados (la app Swift los dejaba al sistema)
 // A prueba de cortes: lo importante se escribe en un temporal con fsync, se guarda la versión anterior como `.bak` y se cambia
 // de nombre de golpe. Lectura tolerante: un archivo ilegible se aparta como `.damaged` y se usa el `.bak` (o se empieza de cero).
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join, basename } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { IDs } from '@engine/base/ids'
 import type { Automation, AutomationBook, AutomationRun, InboxEntry, ProactiveSettings } from '@shared/automations'
+import { renameOver } from '../fs'
 import { log } from '../log'
 import { decodeAutomation, decodeBook, decodeInboxEntry, decodeProactive, decodeRun, isObj } from './codec'
 
@@ -33,7 +34,7 @@ export function durableWrite(file: string, data: string): void {
   }
   try {
     if (existsSync(file)) copyFileSync(file, file + '.bak')
-    renameSync(tmp, file)
+    renameOver(tmp, file)
   } catch (err) {
     try { rmSync(tmp, { force: true }) } catch { /* nada */ }
     throw err
@@ -76,7 +77,7 @@ export class AutomationStore {
       return this.parse(file)
     } catch (err) {
       const aside = file + '.damaged'
-      try { rmSync(aside, { force: true }); renameSync(file, aside) } catch { /* nada */ }
+      try { rmSync(aside, { force: true }); renameOver(file, aside) } catch { /* nada */ }
       try {
         const good = this.parse(backup)
         log.warn(`Automatizaciones: ${basename(file)} no se pudo leer (${String(err)}); uso la copia anterior`)
@@ -94,8 +95,13 @@ export class AutomationStore {
       else {
         mkdirSync(dirname(file), { recursive: true })
         const tmp = join(dirname(file), `.${basename(file)}.${randomBytes(3).toString('hex')}.tmp`)
-        writeFileSync(tmp, json(value))
-        renameSync(tmp, file)
+        try {
+          writeFileSync(tmp, json(value))
+          renameOver(tmp, file)
+        } catch (err) {
+          try { rmSync(tmp, { force: true }) } catch { /* nada */ }
+          throw err
+        }
       }
     } catch (err) {
       log.warn(`Automatizaciones: no pude guardar ${basename(file)}`, err)

@@ -282,10 +282,15 @@ export class ContentValidator {
       for (const s of [l.x, l.y, l.x1, l.y1, l.x2, l.y2]) { if (s === undefined) continue; const e = this.math.checkExpression(s, params); if (e) out.push(issue('error', lp, `Valor «${s}» no válido: ${e}.`)) }
     })
     p.regions.forEach((r, i) => {
-      for (const s of [r.upper, r.lower]) {
-        if (r.upper === 'inf' || r.upper === 'top') continue
-        const e = this.math.checkExpression(s, vars)
-        if (e) out.push(issue('error', `${path}.regions[${i}]`, `Expresión «${s}» no válida: ${e}.`))
+      const upper = r.upper.trim().toLowerCase()
+      if (upper !== 'inf' && upper !== 'top') {
+        const e = this.math.checkExpression(r.upper, vars)
+        if (e) out.push(issue('error', `${path}.regions[${i}]`, `Expresión «${r.upper}» no válida: ${e}.`))
+      }
+      const lower = r.lower.trim().toLowerCase()
+      if (lower !== '-inf' && lower !== 'bottom') {
+        const e = this.math.checkExpression(r.lower, vars)
+        if (e) out.push(issue('error', `${path}.regions[${i}]`, `Expresión «${r.lower}» no válida: ${e}.`))
       }
     })
     p.labels.forEach((l, i) => out.push(...latexIssues(l.tex, `${path}.labels[${i}]`)))

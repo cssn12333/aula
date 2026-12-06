@@ -27,6 +27,7 @@ export class AgentsService {
   private readonly cacheMs: number
   private cached?: { at: number; value: AgentsDetection }
   private pending?: Promise<AgentsDetection>
+  private detectEpoch = 0
   private login?: AbortController
 
   constructor(options: AgentsServiceOptions) {
@@ -45,21 +46,24 @@ export class AgentsService {
   /** CLIs instaladas y con sesión, Ollama/LM Studio en marcha, ficha del ordenador y modelo local recomendado. */
   detect(refresh = false): Promise<AgentsDetection> {
     if (!refresh && this.cached && Date.now() - this.cached.at < this.cacheMs) return Promise.resolve(this.cached.value)
-    if (this.pending) return this.pending
+    if (!refresh && this.pending) return this.pending
+    const epoch = refresh ? ++this.detectEpoch : this.detectEpoch
     const run = this.detectNow()
       .then((value) => {
-        this.cached = { at: Date.now(), value }
+        if (epoch === this.detectEpoch) this.cached = { at: Date.now(), value }
         return value
       })
       .finally(() => {
-        this.pending = undefined
+        if (this.pending === run) this.pending = undefined
       })
     this.pending = run
     return run
   }
 
   invalidate(): void {
+    this.detectEpoch++
     this.cached = undefined
+    this.pending = undefined
   }
 
   private async detectNow(): Promise<AgentsDetection> {

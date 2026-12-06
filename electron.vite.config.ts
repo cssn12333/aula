@@ -1,9 +1,23 @@
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { thirdPartyLicenses } from './scripts/build/third-party-licenses'
 import { figureRenderAssets } from './scripts/build/figure-render-assets'
+
+/** Deja solo .woff2 en katex.min.css: Electron, iOS Safari y Android WebView los soportan todos (−798 KB de .woff/.ttf). */
+function stripLegacyKatexFonts(): Plugin {
+  return {
+    name: 'aula:strip-legacy-katex-fonts',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/\.css(?:\?|$)/.test(id) || !code.includes('KaTeX_')) return null
+      const next = code.replace(/,\s*url\([^)]*KaTeX_[^)]+\.(?:woff|ttf)\)\s*format\(["'](?:woff|truetype)["']\)/g, '')
+      return next === code ? null : { code: next, map: null }
+    }
+  }
+}
 
 const alias = {
   '@shared': resolve(__dirname, 'src/shared'),
@@ -46,7 +60,7 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias },
-    plugins: [react(), tailwindcss(), figureRenderAssets(), thirdPartyLicenses('renderer', { css: ['src/renderer/src/styles.css'] })],
+    plugins: [stripLegacyKatexFonts(), react(), tailwindcss(), figureRenderAssets(), thirdPartyLicenses('renderer', { css: ['src/renderer/src/styles.css', 'src/renderer/src/screens/figures/figure-render.css'] })],
     build: {
       // minificada: −4,6 MB de JavaScript (un 40 %), en el asar y en cada actualización (J4-5)
       minify: 'esbuild',

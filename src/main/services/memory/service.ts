@@ -891,17 +891,19 @@ export class MemoryService implements HistoryFileHost {
 
   /** «Deshacer lo que cambió Aula» en la memoria: el historial reescribe `memories.json` a través de aquí y la memoria se recarga. */
   historyRewrite(file: string, transform: (current: Buffer | null) => Buffer | null): void {
-    let current: Buffer | null = null
-    try { current = readFileSync(file) } catch { current = null }
-    const next = transform(current)
-    const records = this.disk.decodeRecords(next === null ? null : next.toString('utf8'))
-    if (next === null) this.disk.writeData(null, file)
-    else this.disk.writeData(next, file, { backup: true })
-    this.diskStamp = this.disk.recordsStamp()
-    this.all = records
-    const ids = new Set(records.map((r) => r.id))
-    for (const k of [...this.vectors.keys()]) if (!ids.has(k)) this.vectors.delete(k)
-    this.saveVectors()
+    withFileLock(this.disk.lockPath, () => {
+      let current: Buffer | null = null
+      try { current = readFileSync(file) } catch { current = null }
+      const next = transform(current)
+      const records = this.disk.decodeRecords(next === null ? null : next.toString('utf8'))
+      if (next === null) this.disk.writeData(null, file)
+      else this.disk.writeData(next, file, { backup: true })
+      this.diskStamp = this.disk.recordsStamp()
+      this.all = records
+      const ids = new Set(records.map((r) => r.id))
+      for (const k of [...this.vectors.keys()]) if (!ids.has(k)) this.vectors.delete(k)
+      this.saveVectors()
+    })
     this.notify()
     this.scheduleBackfill()
   }

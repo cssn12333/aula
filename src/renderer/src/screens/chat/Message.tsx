@@ -3,7 +3,7 @@
 // el sol cruza el arco, y una fila por cada herramienta), escribe (el texto fluye párrafo a párrafo con un punto de sol al final) y
 // termina (el sol salta: listo; los pasos se pliegan en un resumen). Si falla, una tarjeta clara con «Reintentar».
 // Lo que se escribió mientras respondía espera debajo, más tenue, con «×» para quitarlo.
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'motion/react'
 import { AulaMark, Button, Icon, Spinner, cx, spring, useMarkPhase, useTheme } from '@renderer/design'
@@ -14,7 +14,6 @@ import { openCourseSource } from '@renderer/screens/documents/lib'
 import { fmtTime } from '@renderer/lib/format'
 import { navigate } from '@renderer/app/router'
 import { splitSegments } from './data'
-import { InlineBlock } from './InlineBlock'
 import { MessageCards } from './Cards'
 import { MentionChip, refKey } from './Mentions'
 import { ActivityBlock, ThinkingLine } from './Activity'
@@ -23,6 +22,8 @@ import { nextReveal, safeCut, splitParagraphs, tidyStreamingTail } from './smoot
 import { stripCitedSources } from './citedSources'
 import { api } from '@renderer/lib/api'
 import './chat.css'
+
+const InlineBlock = lazy(() => import('./InlineBlock').then((m) => ({ default: m.InlineBlock })))
 
 export interface MessageProps {
   m: AssistantMessage
@@ -35,14 +36,14 @@ export interface MessageProps {
   onRetry?: () => void
 }
 
-export function Message({ m, threadId, streaming, label, language, onRetry }: MessageProps) {
+export const Message = memo(function Message({ m, threadId, streaming, label, language, onRetry }: MessageProps) {
   // el código de los textos del chat, en tarjetas compactas (como sus bloques `code`)
   return (
     <CompactCode.Provider value>
       {m.role === 'user' ? <UserMessage m={m} /> : <AssistantReply m={m} threadId={threadId} streaming={streaming} label={label} language={language} onRetry={onRetry} />}
     </CompactCode.Provider>
   )
-}
+})
 
 function UserMessage({ m }: { m: AssistantMessage }) {
   return (
@@ -238,7 +239,9 @@ const StreamText = memo(function StreamText({ text, live, packId, language }: { 
           ))
         ) : (
           <div key={`${i}-b`} className="chat-para">
-            <InlineBlock raw={s.raw} packId={packId} language={language} live={revealing} />
+            <Suspense fallback={<div className="my-3 h-20 rounded-[16px] bg-sunken" />}>
+              <InlineBlock raw={s.raw} packId={packId} language={language} live={revealing} />
+            </Suspense>
           </div>
         )
       )}

@@ -30,6 +30,8 @@ jobs:
       version: ${{ steps.draft.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Create the draft release (or stop)
         id: draft
         env:
@@ -61,8 +63,33 @@ jobs:
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
-  build:
+  gate:
+    # Puerta previa: ningún instalador (ni Linux ni Windows) se compila ni sube al borrador si fallan los tipos,
+    # las pruebas, el escáner de secretos o la auditoría de dependencias.
     needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check, unit tests, release tests and security checks
+        run: |
+          npm run typecheck
+          npm test
+          node --test scripts/release-tests/*.test.mjs
+          python3 scripts/check-secrets.py --tree
+          npm audit --audit-level=high
+
+  build:
+    needs: [prepare, gate]
     strategy:
       fail-fast: false
       matrix:
@@ -76,10 +103,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
+        with:
+          go-version-file: native/tsnet/go.mod
+          cache-dependency-path: native/tsnet/go.sum
       - run: npm ci
       # the Tailscale sidecar inside the Linux app (Aula on your devices, and Aula as a server: docs/SERVER.md); the runner's
       # Go fetches the version in native/tsnet/go.mod and the modules (checked against go.sum)
@@ -101,10 +134,6 @@ jobs:
           for a in x64 arm64; do
             test -s "native/tsnet/bin/win-$a/aula-tsnet.exe" || { echo "::error::native/tsnet/build.sh windows left no native/tsnet/bin/win-$a/aula-tsnet.exe"; exit 1; }
           done
-      # the tests are logic and were written on Linux (paths, links): they run there; CI runs them on every change too
-      - name: Type check and unit tests
-        if: runner.os == 'Linux'
-        run: npm run typecheck && npm test && node --test scripts/release-tests/*.test.mjs
       - name: Build and upload to the draft
         # releaseType: draft (electron-builder.yml) → uploads to the draft created by «prepare», never publishes
         run: npx electron-vite build && npx electron-builder --publish always
@@ -119,6 +148,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22

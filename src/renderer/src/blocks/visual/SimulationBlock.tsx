@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Icon, cx, useTheme } from '@renderer/design'
+import { useAmbient } from '@renderer/design/ambient'
 import type { BlockOf } from '@shared/schema/blocks'
 import type { SimParam } from '@shared/schema/visual'
 import { RichText } from '@renderer/lib/RichText'
@@ -36,6 +37,7 @@ export default function SimulationBlock({ block, ctx }: BlockProps<BlockOf<'simu
   // reloj: con «Reducir movimiento» no arranca solo; fuera de la pantalla no dibuja a 60 fps
   const [box, size] = useSize<HTMLDivElement>()
   const visible = useInView(box, false, '80px')
+  const ambient = useAmbient('activity')
   const [playing, setPlaying] = useState(() => !!tm?.autoplay && !reducedMotion && interactive)
   const [rate, setRate] = useState(1)
   const [loop, setLoop] = useState(loops)
@@ -48,7 +50,7 @@ export default function SimulationBlock({ block, ctx }: BlockProps<BlockOf<'simu
   const now = Math.min(Math.max(time, lo), hi)
 
   useEffect(() => {
-    if (!playing || !visible || !tm || !bounds) return
+    if (!playing || !visible || !ambient || !tm || !bounds) return
     clock.current = { start: performance.now(), t0: now >= hi - 1e-9 && !loop ? lo : now }
     let raf = 0
     const tick = (ms: number): void => {
@@ -61,7 +63,7 @@ export default function SimulationBlock({ block, ctx }: BlockProps<BlockOf<'simu
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, visible, lo, hi, speed, rate, loop]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [playing, visible, ambient, lo, hi, speed, rate, loop]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const togglePlay = (): void => {
     if (!playing && now >= hi - 1e-9) setTime(lo)

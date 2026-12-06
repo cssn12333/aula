@@ -150,7 +150,8 @@ function EmptyOpening({ busy, onAsk }: { busy: boolean; onAsk: (text: string) =>
   const { data: summary, error } = useRpc('home.summary', undefined, { events: ['courses.changed', 'calendar.changed'] as never })
   const ready = summary !== undefined || error !== null
   const opening = summary ? openingFor(summary, new Date(), showsAsSample) : null
-  const ideas = opening ? opening.suggestions.map((s) => suggestionText(s, t)) : (t('suggestions', { returnObjects: true }) as string[]).slice(0, 3)
+  const rawSuggestions = t('suggestions', { returnObjects: true })
+  const ideas = opening ? opening.suggestions.map((s) => suggestionText(s, t)) : (Array.isArray(rawSuggestions) ? (rawSuggestions as string[]) : []).slice(0, 3)
   const pending: string[] = []
   if (opening?.mistakes) pending.push(t('opening.mistakes', { count: opening.mistakes }))
   if (opening?.dueCards) pending.push(t('opening.cards', { count: opening.dueCards }))

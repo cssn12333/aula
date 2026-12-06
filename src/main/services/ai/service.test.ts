@@ -293,6 +293,48 @@ describe('modelos para elegir', () => {
     expect(mistral.models?.at(-1)).toEqual({ id: 'codestral-latest', label: 'codestral-latest' })
     expect(mistral.models?.[0].id).toBe('mistral-medium-latest')
   })
+  it('las suscripciones CLI registradas exponen sus modelos y niveles de razonamiento (incluido ultra en Codex y defecto en Claude)', async () => {
+    const { registerProviderFactory } = await import('./registry')
+    const { reasoningCaps } = await import('@shared/ai/reasoning')
+    const unregCodex = registerProviderFactory('codex-cli', () => new MockChatModel([step({ text: 'ok' })]), {
+      probe: async () => ({ available: true }),
+      listModels: async () => [
+        { id: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', isFree: false, reasoningCapabilities: reasoningCaps(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'medium') },
+        { id: 'gpt-5.3-codex', displayName: 'GPT-5.3 Codex', isFree: false, reasoningCapabilities: reasoningCaps(['low', 'medium', 'high'], 'medium') }
+      ]
+    })
+    const unregClaude = registerProviderFactory('claude-cli', () => new MockChatModel([step({ text: 'ok' })]), {
+      probe: async () => ({ available: true }),
+      listModels: async () => [
+        { id: 'opus', displayName: 'Opus · Claude Opus 5.5', isFree: false, reasoningCapabilities: reasoningCaps(['low', 'medium', 'high', 'xhigh', 'max']) },
+        { id: 'sonnet', displayName: 'Sonnet · Claude Sonnet 5.5', isFree: false, reasoningCapabilities: reasoningCaps(['low', 'medium', 'high', 'xhigh', 'max']) }
+      ]
+    })
+    try {
+      const deps = testDeps(net().fetch)
+      const views = await aiProviderViews({ deps })
+      const codex = views.find((v) => v.id === 'codex-cli')!
+      expect(codex.models?.map((m) => m.id)).toEqual(['gpt-6.2-sol', 'gpt-5.3-codex'])
+      expect(codex.reasoningOptions.map((o) => o.value)).toContain('ultra')
+
+      const claude = views.find((v) => v.id === 'claude-cli')!
+      expect(claude.models?.map((m) => m.id)).toEqual(['opus', 'sonnet'])
+      expect(claude.reasoningOptions.map((o) => o.value)).toEqual(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+      // Desde móvil (chooseAI) también se puede elegir modelo de Codex con razonamiento 'ultra'
+      await chooseAI({ providerId: 'codex-cli', model: 'gpt-6.2-sol', reasoning: 'ultra' }, { deps })
+      expect(getSettings().ai.providers.find((p) => p.id === 'codex-cli')).toMatchObject({ model: 'gpt-6.2-sol', reasoning: 'ultra' })
+      // Al cambiar a un modelo sin `ultra`, el razonamiento incompatible se reinicia a automático
+      await configureAI({ providerId: 'codex-cli', model: 'gpt-5.3-codex', activate: false }, { deps })
+      expect(getSettings().ai.providers.find((p) => p.id === 'codex-cli')).toMatchObject({ model: 'gpt-5.3-codex' })
+      expect(getSettings().ai.providers.find((p) => p.id === 'codex-cli')?.reasoning).toBeUndefined()
+      // Un nivel que el modelo no soporta sigue rechazándose
+      await expect(chooseAI({ providerId: 'codex-cli', model: 'gpt-5.3-codex', reasoning: 'ultra' }, { deps })).rejects.toMatchObject({ code: 'invalid_args' })
+    } finally {
+      unregCodex()
+      unregClaude()
+    }
+  })
 })
 
 describe('modelos y prueba de conexión', () => {

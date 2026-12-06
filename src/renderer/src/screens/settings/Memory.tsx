@@ -56,7 +56,14 @@ export function MemorySection() {
   // apagada: se enciende en Privacidad y datos, aquí (la ventana o el propietario de un servidor), en el Mac o desde un
   // dispositivo propietario (la consola del servidor no cambia ajustes)
   const elsewhere = settingsElsewhere(api.role)
-  const offKey = elsewhere === 'mac' ? 'memory.offRemote' : elsewhere === 'owner' ? 'memory.offServer' : 'memory.off'
+  const offKey = elsewhere === 'mac'
+    ? (api.host === 'windows' ? 'memory.offRemoteWin' : api.host === 'linux' ? 'memory.offRemoteLinux' : 'memory.offRemote')
+    : elsewhere === 'owner'
+      ? 'memory.offServer'
+      : 'memory.off'
+  const bodyKey = remote
+    ? (api.server ? 'memory.bodyServer' : api.host === 'windows' ? 'memory.bodyRemoteWin' : api.host === 'linux' ? 'memory.bodyRemoteLinux' : 'memory.bodyRemote')
+    : 'memory.body'
   return (
     <Section
       title={t('memory.title')}
@@ -84,7 +91,7 @@ export function MemorySection() {
         />
       }
     >
-      <p className="t-ui text-text3 mb-3">{t(remote ? (api.server ? 'memory.bodyServer' : 'memory.bodyRemote') : 'memory.body')}</p>
+      <p className="t-ui text-text3 mb-3">{t(bodyKey)}</p>
       {/* buscar, solo cuando hay algo que buscar */}
       {(query || shown.length > 0) && (
         <div className="flex gap-2 mb-3">

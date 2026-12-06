@@ -36,7 +36,7 @@ export function searchFormulas(query: string, lang: Lang, subject: Subject | 'al
     .map((x) => x.f)
 }
 
-export function searchConstants(query: string, lang: Lang): Constant[] {
+export function searchConstants(query: string, _lang: Lang): Constant[] {
   const words = fold(query).split(/\s+/).filter(Boolean)
   if (!words.length) return CONSTANTS
   return CONSTANTS.filter((c) => {

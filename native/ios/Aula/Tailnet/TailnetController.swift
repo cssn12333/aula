@@ -7,6 +7,7 @@
 // the loopback forwarders that tunnel the web view's TCP connections to them.
 
 import Foundation
+import Network
 import os
 import TailscaleKit
 
@@ -41,6 +42,8 @@ struct TailnetSnapshot: Sendable, Equatable {
 enum ControllerEvent: Sendable {
     /// Node state changed.
     case status(TailnetSnapshot)
+    /// A loopback forwarder rotated to a new port and secret after iOS reclaimed the old socket.
+    case forwarderRotated(host: String, port: UInt16, localPort: UInt16, secret: String)
     /// A loopback forwarder died and could not be re-created.
     case forwarderClosed(host: String, port: UInt16, localPort: UInt16, message: String)
 }
@@ -213,6 +216,9 @@ actor TailnetController {
     private let emit: @Sendable (ControllerEvent) -> Void
     private let log = Logger(subsystem: "aula.tailscale", category: "controller")
     private let gate = RunningGate()
+    /// Cola dedicada para llamadas bloqueantes de CGo (evita ocupar el pool cooperativo de Swift Concurrency).
+    private static let cgoQueue = DispatchQueue(label: "aula.tailscale.cgo", qos: .userInitiated)
+    private static let pathQueue = DispatchQueue(label: "aula.tailscale.path", qos: .utility)
 
     private var node: TailscaleNode?
     private var handle: TailscaleHandle?
@@ -222,6 +228,8 @@ actor TailnetController {
     private var generation = 0
     private var pollTask: Task<Void, Never>?
     private var upTask: Task<Void, Never>?
+    private var pathMonitor: NWPathMonitor?
+    private var lastPathKey: String?
     private var waiters: [CheckedContinuation<TailnetSnapshot, Error>] = []
     private var forwarders: [String: LoopbackForwarder] = [:]
     private var needsLoginSince: Date?
@@ -284,6 +292,10 @@ actor TailnetController {
             remoteHost: host,
             remotePort: port,
             dial: { h, p in try tailnetDial(gate: gate, host: h, port: p) },
+            cache: AssetDiskCache.shared,
+            onRotated: { [weak self] newPort, newSecret in
+                Task { await self?.forwarderRotated(host: host, remotePort: port, localPort: newPort, secret: newSecret) }
+            },
             onFatal: { [weak self] message in
                 Task { await self?.forwarderDied(key: key, message: message) }
             })
@@ -306,6 +318,9 @@ actor TailnetController {
         pollTask = nil
         upTask?.cancel()
         upTask = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        lastPathKey = nil
         gate.set(handle: nil, running: false)
         for f in forwarders.values { f.stop() }
         forwarders.removeAll()
@@ -327,11 +342,17 @@ actor TailnetController {
         update(.stopped)
     }
 
-    /// Call when the app returns to the foreground: it may have been
-    /// suspended, and iOS may have given the forwarders' ports to another app,
-    /// so each one moves to a fresh port before it is used again.
+    /// Call when the app returns to the foreground: solo rota el puerto si hubo suspensión real o el listener cayó;
+    /// en cambios breves de app conserva el mismo puerto y evita recargar la vista web.
     func applicationWillEnterForeground() async {
-        for f in forwarders.values { f.markStale() }
+        for f in forwarders.values where !f.checkHealth() {
+            f.markStale()
+        }
+        if node != nil { await refresh() }
+    }
+
+    /// Fuerza una consulta inmediata del estado de la tailnet (p. ej. al pulsar Reintentar o al cambiar de red).
+    func forceRefresh() async {
         if node != nil { await refresh() }
     }
 
@@ -350,6 +371,7 @@ actor TailnetController {
             }
         }
         await stop()
+        AssetDiskCache.shared?.clear()
         if let dir = try? Self.stateDirectory() {
             do {
                 try FileManager.default.removeItem(at: dir)
@@ -384,22 +406,34 @@ actor TailnetController {
 
     private func startNode(_ opts: StartOptions) async throws {
         let dir = try Self.stateDirectory()
-        let sink = AulaLogSink(verbose: opts.verbose)
-        let config = Configuration(
-            hostName: opts.hostname,
-            path: dir.path,
-            authKey: opts.authKey,
-            controlURL: opts.controlURL ?? kDefaultControlURL,
-            ephemeral: false)
+        let dirPath = dir.path
         update(TailnetSnapshot(state: .starting, hostname: opts.hostname))
-        let newNode: TailscaleNode
+        let created: (node: TailscaleNode, sink: AulaLogSink)
         do {
-            newNode = try TailscaleNode(config: config, logger: sink)
+            created = try await withCheckedThrowingContinuation { cont in
+                Self.cgoQueue.async {
+                    let sink = AulaLogSink(verbose: opts.verbose)
+                    let config = Configuration(
+                        hostName: opts.hostname,
+                        path: dirPath,
+                        authKey: opts.authKey,
+                        controlURL: opts.controlURL ?? kDefaultControlURL,
+                        ephemeral: false)
+                    do {
+                        let newNode = try TailscaleNode(config: config, logger: sink)
+                        cont.resume(returning: (newNode, sink))
+                    } catch {
+                        cont.resume(throwing: error)
+                    }
+                }
+            }
         } catch {
             let msg = describeTailscaleError(error)
             update(TailnetSnapshot(state: .error, message: msg))
             throw AulaTailscaleError.tailscale(msg)
         }
+        let newNode = created.node
+        let sink = created.sink
         generation += 1
         let gen = generation
         node = newNode
@@ -409,6 +443,7 @@ actor TailnetController {
         needsLoginSince = nil
         kickedLogin = false
         startupPolls = 0
+        startPathMonitor(generation: gen)
 
         // up() blocks (in a detached task inside TailscaleKit) until the node
         // is Running, or fails on a backend error (e.g. an invalid auth key).
@@ -567,6 +602,32 @@ actor TailnetController {
         let ws = waiters
         waiters.removeAll()
         for w in ws { w.resume(throwing: error) }
+    }
+
+    private func startPathMonitor(generation gen: Int) {
+        pathMonitor?.cancel()
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let ifaces = path.availableInterfaces.map(\.name).sorted().joined(separator: ",")
+            let key = "\(path.status == .satisfied ? "up" : "down")|\(ifaces)"
+            Task { await self?.handlePathChange(generation: gen, satisfied: path.status == .satisfied, key: key) }
+        }
+        monitor.start(queue: Self.pathQueue)
+        pathMonitor = monitor
+    }
+
+    private func handlePathChange(generation gen: Int, satisfied: Bool, key: String) async {
+        guard gen == generation, node != nil else { return }
+        let prev = lastPathKey
+        lastPathKey = key
+        guard prev != nil, prev != key, satisfied else { return }
+        log.info("network path changed (\(key, privacy: .public)); refreshing tailnet")
+        await refresh()
+    }
+
+    private func forwarderRotated(host: String, remotePort: UInt16, localPort: UInt16, secret: String) {
+        log.info("forwarder rotated to 127.0.0.1:\(localPort, privacy: .public) -> \(host, privacy: .public):\(remotePort, privacy: .public)")
+        emit(.forwarderRotated(host: host, port: remotePort, localPort: localPort, secret: secret))
     }
 
     private func forwarderDied(key: String, message: String) {

@@ -14,7 +14,9 @@ import { keySafeNote } from '@renderer/lib/device'
 import { useRpc } from '@renderer/lib/useRpc'
 import i18n from '@renderer/i18n'
 import { CUSTOM_PROVIDER_ID } from '@shared/ai/customProvider'
+import type { LocalCatalog } from '@shared/agents'
 import { CustomProvider, LiveModelSelect, ModelSelect, ReasoningSelect, SpendingPanel } from './AIKeyExtras'
+import { LMStudioPanel } from './LMStudioPanel'
 import { downloadFraction, useChatGPTLogin, type ChatGPTLoginView } from './chatgptLogin'
 
 interface PickerData {
@@ -29,8 +31,8 @@ function useAIData() {
   const load = async (refresh = false) => {
     setLoading(true)
     const [status, providers, detection] = await Promise.all([
-      aiClient.status().catch(() => null),
-      aiClient.providers().catch(() => [] as AIProviderView[]),
+      aiClient.status(refresh).catch(() => null),
+      aiClient.providers(refresh).catch(() => [] as AIProviderView[]),
       aiClient.detect(refresh).catch(() => null)
     ])
     setData(isDemo() && !status && !detection ? demoData() : { status, providers, detection })
@@ -57,8 +59,11 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
   const claude = detection?.clis.find((c) => c.kind === 'claude')
   const codex = detection?.clis.find((c) => c.kind === 'codex')
   const antigravity = detection?.clis.find((c) => c.kind === 'antigravity')
+  const opencode = detection?.clis.find((c) => c.kind === 'opencode')
   const ollama = detection?.servers.find((s) => s.kind === 'ollama')
   const lmstudio = detection?.servers.find((s) => s.kind === 'lmstudio')
+  const [lmsOpen, setLmsOpen] = useState(false)
+  const [localCatalogOpen, setLocalCatalogOpen] = useState(false)
   const keyed = providers.filter((p) => p.needsKey && p.hasKey && p.id !== CUSTOM_PROVIDER_ID)
   const keyProviders = providers.filter((p) => p.needsKey && p.id !== CUSTOM_PROVIDER_ID)
   const custom = providers.find((p) => p.id === CUSTOM_PROVIDER_ID)
@@ -67,10 +72,37 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
   const paid = providers.some((p) => p.billing === 'perToken' && p.available && p.configured)
   // dónde queda una clave pegada aquí (este ordenador o el servidor) y si va cifrada: lo dice cómo se protegen los secretos
   const { data: info } = useRpc('app.info', undefined, { skip: compact })
-  const keyNote = keySafeNote(api.role, info?.secretProtection)
+  const baseKeyNote = keySafeNote(api.role, info?.secretProtection)
+  const keyNote = baseKeyNote ?? (
+    api.remote && !api.owner && api.manageAI && info?.secretProtection && info.secretProtection !== 'unavailable'
+      ? (info.secretProtection === 'basic' ? 'keySafeHostBasic' : 'keySafeHost')
+      : null
+  )
   const local = useLocalDownload(detection?.recommendedModel?.id ?? null)
   const view = (id: string) => providers.find((p) => p.id === id)
-  const reloadViews = () => void reload()
+  const reloadViews = () => void reload(true)
+  const claudeView = view('claude-cli')
+  const codexView = view('codex-cli')
+  const antigravityView = view('agy-cli')
+  const claudeReady = !!((claude?.installed && claude.loggedIn !== false) || claudeView?.available)
+  const codexReady = !!(detection?.codexManagedLoggedIn || codex?.loggedIn || codexView?.available)
+  const antigravityReady = !!((antigravity?.installed && antigravity.loggedIn !== false) || antigravityView?.available)
+  const lmstudioView = view('lmstudio')
+  const lmstudioReady = !!lmstudio || !!lmstudioView?.available
+  const lmstudioChatCount = lmstudio ? lmstudio.models.filter((m) => m.isChat).length : (lmstudioView?.models?.length ?? 0)
+
+  const removeKey = async (id: string) => {
+    setBusy(`rm:${id}`)
+    try {
+      await aiClient.removeKey(id)
+      toast.success(t('ai.keyRemoved'))
+      await reload(true)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   const use = async (id: OptionId) => {
     setBusy(id)
@@ -139,38 +171,58 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
           <Option
             active={activeId === 'claude-cli'}
             title={t('ai.claude')}
-            detail={claude?.installed && claude.loggedIn !== false ? t('ai.claudeReady') : t('ai.claudeMissing')}
-            ready={!!claude?.installed && claude.loggedIn !== false}
-            action={claude?.installed ? () => void use('claude-cli') : undefined}
+            detail={claudeReady ? t('ai.claudeReady') : t('ai.claudeMissing')}
+            ready={claudeReady}
+            action={claude?.installed || claudeReady ? () => void use('claude-cli') : undefined}
             busy={busy === 'claude-cli'}
             logo="claude"
             extra={
-              <>
-                {claude?.installed && view('claude-cli') && <LiveModelSelect provider={view('claude-cli')!} onChanged={reloadViews} />}
-                <ReasoningSelect provider={view('claude-cli')} onChanged={reloadViews} />
-              </>
+              claudeReady ? (
+                <>
+                  <ModelSelect provider={claudeView} allowDefault onChanged={reloadViews} />
+                  <ReasoningSelect provider={claudeView} onChanged={reloadViews} />
+                </>
+              ) : undefined
             }
           />
           <Option
             active={activeId === 'codex-cli'}
             title={t('ai.chatgpt')}
-            detail={detection?.codexManagedLoggedIn || codex?.loggedIn ? t('ai.chatgptReady') : t('ai.chatgptConnect')}
-            ready={!!(detection?.codexManagedLoggedIn || codex?.loggedIn)}
+            detail={codexReady ? t('ai.chatgptReady') : t('ai.chatgptConnect')}
+            ready={codexReady}
             action={loginBusy ? undefined : () => {
-              // desde un dispositivo (propietario de Aula como servidor), con el código de un solo uso: la página normal
-              // volvería a una dirección del servidor que el dispositivo no ve
-              void (detection?.codexManagedLoggedIn || codex?.loggedIn ? use('codex-cli') : connectChatGPT(api.remote))
+              // desde un dispositivo (propietario de Aula como servidor o con permiso manageAI), con código de un solo uso
+              void (codexReady ? use('codex-cli') : connectChatGPT(api.remote))
             }}
-            actionLabel={detection?.codexManagedLoggedIn || codex?.loggedIn ? undefined : t('ai.chatgptConnect')}
+            actionLabel={codexReady ? undefined : t('ai.chatgptConnect')}
             busy={busy === 'codex-cli'}
             logo="chatgpt"
             extra={
-              <>
-                {(detection?.codexManagedLoggedIn || codex?.loggedIn) && view('codex-cli') && <LiveModelSelect provider={view('codex-cli')!} onChanged={reloadViews} />}
-                <ReasoningSelect provider={view('codex-cli')} onChanged={reloadViews} />
-              </>
+              codexReady ? (
+                <>
+                  <ModelSelect provider={codexView} allowDefault refreshable onChanged={reloadViews} />
+                  <ReasoningSelect provider={codexView} onChanged={reloadViews} />
+                </>
+              ) : undefined
             }
           />
+          {opencode?.installed && (
+            <Option
+              active={activeId === 'opencode-cli'}
+              title={t('ai.opencode')}
+              detail={t('ai.opencodeReady')}
+              ready={opencode.loggedIn !== false}
+              action={() => void use('opencode-cli')}
+              busy={busy === 'opencode-cli'}
+              provider={view('opencode-cli')}
+              extra={
+                <>
+                  <ModelSelect provider={view('opencode-cli')} allowDefault refreshable onChanged={reloadViews} />
+                  <ReasoningSelect provider={view('opencode-cli')} onChanged={reloadViews} />
+                </>
+              }
+            />
+          )}
           <AnimatePresence>
             {loginBusy && (
               <ChatGPTLoginPanel
@@ -184,16 +236,18 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
           <Option
             active={activeId === 'agy-cli'}
             title={t('ai.antigravity')}
-            detail={antigravity?.installed && antigravity.loggedIn !== false ? t('ai.antigravityReady') : t('ai.antigravityMissing')}
-            ready={!!antigravity?.installed && antigravity.loggedIn !== false}
-            action={antigravity?.installed ? () => void use('agy-cli') : undefined}
+            detail={antigravityReady ? t('ai.antigravityReady') : t('ai.antigravityMissing')}
+            ready={antigravityReady}
+            action={antigravityReady ? () => void use('agy-cli') : undefined}
             busy={busy === 'agy-cli'}
             logo="gemini"
             extra={
-              <>
-                {antigravity?.installed && view('agy-cli') && <LiveModelSelect provider={view('agy-cli')!} onChanged={reloadViews} />}
-                <ReasoningSelect provider={view('agy-cli')} onChanged={reloadViews} />
-              </>
+              antigravityReady ? (
+                <>
+                  <ModelSelect provider={antigravityView} allowDefault refreshable onChanged={reloadViews} />
+                  <ReasoningSelect provider={antigravityView} onChanged={reloadViews} />
+                </>
+              ) : undefined
             }
           />
         </Group>
@@ -210,6 +264,7 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
                 actionLabel={local.installed ? undefined : t('ai.localDownload')}
                 busy={busy === 'aula-local'}
                 logo="aula"
+                extra={local.installed ? <ModelSelect provider={view('aula-local')} onChanged={reloadViews} /> : undefined}
               />
               <AnimatePresence>
                 {local.progress && (
@@ -227,7 +282,10 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
               </AnimatePresence>
             </>
           )}
-          {!detection?.recommendedModel && !ollama && !lmstudio && (
+          {!compact && detection && (
+            <LocalCatalogDrawer open={localCatalogOpen} onToggle={() => setLocalCatalogOpen((v) => !v)} onChanged={reloadViews} />
+          )}
+          {!detection?.recommendedModel && !ollama && !lmstudioReady && (
             <p className="t-ui text-text3 leading-relaxed">{detection ? t('ai.localNone') : t('ai.localChecking')}</p>
           )}
           {ollama && (
@@ -239,31 +297,47 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
               action={() => void use('ollama')}
               busy={busy === 'ollama'}
               logo="ollama"
-              extra={view('ollama') ? (
-                <>
-                  <LiveModelSelect provider={view('ollama')!} onChanged={reloadViews} />
-                  <ReasoningSelect provider={view('ollama')} onChanged={reloadViews} />
-                </>
-              ) : undefined}
+              extra={<ModelSelect provider={view('ollama')} refreshable onChanged={reloadViews} />}
             />
           )}
-          {lmstudio && (
+          {lmstudioReady ? (
             <Option
               active={activeId === 'lmstudio'}
               title={t('ai.lmstudio')}
-              detail={t('ai.running', { count: lmstudio.models.length })}
+              detail={t('ai.running', { count: lmstudioChatCount })}
               ready
               action={() => void use('lmstudio')}
               busy={busy === 'lmstudio'}
               logo="lmstudio"
-              extra={view('lmstudio') ? (
+              secondaryAction={
+                !compact ? (
+                  <Button size="sm" variant="ghost" onClick={() => setLmsOpen((v) => !v)}>
+                    {t('ai.lmstudioPanel.manage')}
+                  </Button>
+                ) : undefined
+              }
+              extra={
                 <>
-                  <LiveModelSelect provider={view('lmstudio')!} onChanged={reloadViews} />
-                  <ReasoningSelect provider={view('lmstudio')} onChanged={reloadViews} />
+                  <ModelSelect provider={lmstudioView} refreshable onChanged={reloadViews} />
+                  {!compact && <LMStudioPanel open={lmsOpen} onChanged={reloadViews} />}
                 </>
-              ) : undefined}
+              }
             />
-          )}
+          ) : !compact ? (
+            <div className="rounded-[14px] bg-sunken/70 px-3 py-2">
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 t-ui text-text2 hover:text-text py-0.5"
+                aria-expanded={lmsOpen}
+                onClick={() => setLmsOpen((v) => !v)}
+              >
+                <ProviderLogo logo="lmstudio" size={18} decorative />
+                <span className="flex-1 text-left">{t('ai.lmstudioPanel.configure')}</span>
+                <Icon name="chevron-down" size={13} className={cx('text-text3 transition-transform', lmsOpen && 'rotate-180')} />
+              </button>
+              <LMStudioPanel open={lmsOpen} onChanged={reloadViews} />
+            </div>
+          ) : null}
         </Group>
       </div>
 
@@ -278,9 +352,25 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
             action={() => void use(p.id)}
             busy={busy === p.id}
             provider={p}
+            secondaryAction={
+              !compact ? (
+                <Button
+                  size="sm"
+                  variant="plain"
+                  loading={busy === `rm:${p.id}`}
+                  icon={<Icon name="trash" size={13} />}
+                  aria-label={t('ai.removeKey')}
+                  onClick={() => void removeKey(p.id)}
+                />
+              ) : undefined
+            }
             extra={
               <>
-                {p.models && p.models.length > 1 && <ModelSelect provider={p} onChanged={reloadViews} />}
+                {p.models && p.models.length > 0 ? (
+                  <ModelSelect provider={p} refreshable onChanged={reloadViews} />
+                ) : (
+                  <LiveModelSelect provider={p} onChanged={reloadViews} />
+                )}
                 <ReasoningSelect provider={p} onChanged={reloadViews} />
               </>
             }
@@ -336,7 +426,7 @@ export function AIPicker({ onChosen, compact, plain }: { onChosen?: (providerId:
             </div>
             {keyNote && (
               <p className="t-footnote text-text3 mt-2.5 flex items-start gap-1.5">
-                <Icon name={keyNote === 'keySafe' || keyNote === 'keySafeServer' ? 'lock' : 'unlock'} size={12} className="mt-[3px] shrink-0" />
+                <Icon name={keyNote === 'keySafe' || keyNote === 'keySafeServer' || keyNote === 'keySafeHost' ? 'lock' : 'unlock'} size={12} className="mt-[3px] shrink-0" />
                 {t(`ai.${keyNote}`)}
               </p>
             )}
@@ -503,7 +593,7 @@ function Group({ title, hint, plain, children }: { title: string; hint: string; 
   )
 }
 
-export function Option({ title, detail, ready, active, action, actionLabel, busy, logo, provider, extra }: { title: string; detail: string; ready: boolean; active: boolean; action?: () => void; actionLabel?: string; busy?: boolean; logo?: LogoId; provider?: AIProviderView; extra?: React.ReactNode }) {
+export function Option({ title, detail, ready, active, action, actionLabel, secondaryAction, busy, logo, provider, extra }: { title: string; detail: string; ready: boolean; active: boolean; action?: () => void; actionLabel?: string; secondaryAction?: React.ReactNode; busy?: boolean; logo?: LogoId; provider?: AIProviderView; extra?: React.ReactNode }) {
   const { t } = useTranslation('settings')
   return (
     <motion.div layout transition={spring.smooth} className={cx('group flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] p-3 border-[0.5px] transition-colors', active ? 'bg-accent-wash border-accent-line' : 'bg-sunken border-transparent')}>
@@ -512,17 +602,151 @@ export function Option({ title, detail, ready, active, action, actionLabel, busy
         <div className="t-callout font-medium">{title}</div>
         <div className={cx('t-ui', ready ? 'text-success' : 'text-text3')}>{detail}</div>
       </div>
-      {active ? (
-        <span className="ml-auto t-ui font-semibold text-accent-text flex items-center gap-1">
-          <Icon name="check" size={14} /> {t('ai.inUse')}
-        </span>
-      ) : action ? (
-        <Button size="sm" variant={ready ? 'secondary' : 'plain'} loading={busy} className="ml-auto" onClick={() => action()}>
-          {actionLabel ?? t('ai.use')}
-        </Button>
-      ) : null}
+      <div className="ml-auto flex items-center gap-1.5 shrink-0">
+        {secondaryAction}
+        {active ? (
+          <span className="t-ui font-semibold text-accent-text flex items-center gap-1">
+            <Icon name="check" size={14} /> {t('ai.inUse')}
+          </span>
+        ) : action ? (
+          <Button size="sm" variant={ready ? 'secondary' : 'plain'} loading={busy} onClick={() => action()}>
+            {actionLabel ?? t('ai.use')}
+          </Button>
+        ) : null}
+      </div>
       {extra}
     </motion.div>
+  )
+}
+
+/** Catálogo completo del motor local propio de Aula: descargar, elegir y borrar modelos GGUF en el equipo host. */
+function LocalCatalogDrawer({ open, onToggle, onChanged }: { open: boolean; onToggle: () => void; onChanged: () => void }) {
+  const { t } = useTranslation('settings')
+  const [catalog, setCatalog] = useState<LocalCatalog | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [progress, setProgress] = useState<LocalProgressEvent | null>(null)
+
+  const refresh = async () => {
+    try {
+      setCatalog(await api.invoke('local.catalog'))
+    } catch {
+      /* sin catálogo */
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return
+    void refresh()
+    return api.on('local.progress', (p) => {
+      setProgress(p.state === 'running' ? p : null)
+      if (p.state === 'done') {
+        void refresh()
+        onChanged()
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const download = async (modelId: string) => {
+    setBusyId(`dl:${modelId}`)
+    try {
+      await api.invoke('local.download', { modelId })
+      await refresh()
+      onChanged()
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'cancelled') toast.error(t('ai.localFailed'), (e as Error).message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const remove = async (modelId: string) => {
+    setBusyId(`rm:${modelId}`)
+    try {
+      await api.invoke('local.delete', { modelId })
+      toast.success(t('ai.localCatalog.deleted'))
+      await refresh()
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const select = async (modelId: string) => {
+    setBusyId(`use:${modelId}`)
+    try {
+      const base = modelId.startsWith('hf:') ? (modelId.slice(3).split('/').pop() ?? '') : modelId
+      const alias = Array.from(base.toLowerCase()).map((c) => (/[a-z0-9._-]/.test(c) ? c : '-')).join('') || 'modelo'
+      await aiClient.configure({ providerId: 'aula-local', model: alias })
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div className="px-1">
+      <button type="button" className="flex w-full items-center gap-1.5 t-ui text-text2 hover:text-text py-1" aria-expanded={open} onClick={onToggle}>
+        <Icon name="layers" size={13} className="text-text3" />
+        <span className="flex-1 text-left">{t('ai.localCatalog.manage')}</span>
+        <Icon name="chevron-down" size={13} className={cx('text-text3 transition-transform', open && 'rotate-180')} />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring.smooth}>
+            <div className="mt-1.5 flex flex-col gap-1.5">
+              {!catalog ? (
+                <div className="grid place-items-center py-3 text-text3"><Spinner size={15} /></div>
+              ) : (
+                catalog.entries.filter((e) => e.fit.level !== 'tooBig' || e.installed).map((e) => {
+                  const isDownloading = e.downloading || progress?.modelId === e.card.id
+                  const meta = [
+                    `${e.card.parametersB}B`,
+                    e.card.gguf?.quantization,
+                    e.card.gguf?.bytes ? fmtBytes(e.card.gguf.bytes) : undefined
+                  ].filter(Boolean).join(' · ')
+                  return (
+                    <div key={e.card.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-sunken/80 px-2.5 py-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="t-ui font-medium truncate">{e.card.name}</div>
+                        <div className="t-caption text-text3 truncate tabular">{meta}</div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {e.installed ? (
+                          <>
+                            <Button size="sm" variant="secondary" loading={busyId === `use:${e.card.id}`} onClick={() => void select(e.card.id)}>
+                              {t('ai.localCatalog.use')}
+                            </Button>
+                            <Button size="sm" variant="plain" loading={busyId === `rm:${e.card.id}`} icon={<Icon name="trash" size={13} />} aria-label={t('ai.localCatalog.delete')} onClick={() => void remove(e.card.id)} />
+                          </>
+                        ) : isDownloading ? (
+                          <Button size="sm" variant="plain" onClick={() => void api.invoke('local.cancel', { modelId: e.card.id }).catch(() => {})}>
+                            {t('ai.localCancel')}
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="secondary" loading={busyId === `dl:${e.card.id}`} icon={<Icon name="download" size={12} />} onClick={() => void download(e.card.id)}>
+                            {t('ai.localCatalog.download')}
+                          </Button>
+                        )}
+                      </div>
+                      {progress?.modelId === e.card.id && (
+                        <div className="basis-full mt-1">
+                          <ProgressBar value={progress.fraction} height={5} label={e.card.name} />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 

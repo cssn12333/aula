@@ -402,9 +402,10 @@ export class GenerationService {
 
   /** Detiene todas (al cerrar la app): quedan en pausa para reanudarlas. */
   async shutdown(): Promise<void> {
-    this.queue.length = 0
+    const ids = [...new Set([...this.active.keys(), ...this.queue])]
     const all = [...this.active.values()]
-    for (const a of all) a.pipeline.cancel()
+    for (const id of ids) this.cancel(id)
+    this.queue.length = 0
     await Promise.all(all.map((a) => a.done?.catch(() => undefined)))
   }
 

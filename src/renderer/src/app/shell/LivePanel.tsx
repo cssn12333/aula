@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'motion/react'
 import type { LiveInput } from '@shared/live/types'
-import { AulaMark, Button, Icon, IconButton, Spinner, cx, toast } from '@renderer/design'
+import { AulaMark, Button, Icon, IconButton, Spinner, cx, toast, useTabTrap } from '@renderer/design'
 import { api, isAulaError } from '@renderer/lib/api'
 import { hideLive, useLive, wireLive } from '@renderer/lib/live'
 import { useCompact } from './CompactTabs'
@@ -33,8 +33,30 @@ function Panel() {
   const [frame, setFrame] = useState<{ url: string; w: number; h: number } | null>(null)
   const [busy, setBusy] = useState<'give' | 'take' | 'confirm' | null>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const img = useRef<HTMLImageElement>(null)
   const typing = useRef<HTMLInputElement>(null)
+  useTabTrap(panelRef, true)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    const tmr = setTimeout(() => {
+      if (panelRef.current && !panelRef.current.contains(document.activeElement)) {
+        panelRef.current.focus({ preventScroll: true })
+      }
+    }, 30)
+    const onEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (document.activeElement === typing.current) return
+      e.stopPropagation()
+      hideLive()
+    }
+    window.addEventListener('keydown', onEsc, true)
+    return () => {
+      clearTimeout(tmr)
+      window.removeEventListener('keydown', onEsc, true)
+      prev?.focus?.()
+    }
+  }, [])
   const id = state.id
   const mine = state.holder === 'student'
   const device = api.remote
@@ -215,9 +237,11 @@ function Panel() {
     <motion.div className="fixed inset-0 z-[70] flex" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} role="dialog" aria-modal="true" aria-label={t('live.title')}>
       {!compact && <button type="button" aria-label={t('live.close')} className="absolute inset-0 bg-black/20 dark:bg-black/45" onClick={hideLive} />}
       <motion.div
+        ref={panelRef}
+        tabIndex={-1}
         initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1] }}
-        className={cx('relative flex min-h-0 flex-col bg-raised', compact ? 'h-full w-full' : 'm-auto h-[min(92vh,900px)] w-[min(94vw,1240px)] overflow-hidden rounded-[22px] border-[0.5px] border-line shadow-[var(--e3)]')}
-        style={compact ? { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' } : undefined}
+        className={cx('relative flex min-h-0 flex-col bg-raised outline-none', compact ? 'h-full w-full' : 'm-auto h-[min(92vh,900px)] w-[min(94vw,1240px)] overflow-hidden rounded-[22px] border-[0.5px] border-line shadow-[var(--e3)]')}
+        style={compact ? { paddingTop: 'var(--safe-top, 0px)', paddingBottom: 'var(--safe-bottom, 0px)' } : undefined}
       >
         {/* arriba: atrás, recargar, dónde estamos, cerrar */}
         <div className="flex h-12 shrink-0 items-center gap-1 border-b-[0.5px] border-line-soft px-2">

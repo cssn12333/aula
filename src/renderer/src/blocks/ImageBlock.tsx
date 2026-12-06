@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { cx, Icon, IconButton } from '@renderer/design'
+import { cx, Icon, IconButton, useTabTrap } from '@renderer/design'
 import type { BlockOf, ImageHotspot } from '@shared/schema/blocks'
 import type { BlockContext, BlockProps } from './types'
 import { Caption, Inline, SourceLink, useAnimate, useBlocksT } from './shared'
@@ -167,12 +167,20 @@ function Lightbox({ open, onClose, src, alt, caption, spots, ctx }: { open: bool
   const t = useBlocksT()
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null)
   const [spot, setSpot] = useState<number | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useTabTrap(dialogRef, open)
   useEffect(() => {
     if (!open) {
       setZoom(null)
       setSpot(null)
       return
     }
+    const prev = document.activeElement as HTMLElement | null
+    const tmr = setTimeout(() => {
+      if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+        dialogRef.current.focus({ preventScroll: true })
+      }
+    }, 30)
     const esc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
@@ -180,32 +188,44 @@ function Lightbox({ open, onClose, src, alt, caption, spots, ctx }: { open: bool
       }
     }
     window.addEventListener('keydown', esc, true)
-    return () => window.removeEventListener('keydown', esc, true)
+    return () => {
+      clearTimeout(tmr)
+      window.removeEventListener('keydown', esc, true)
+      prev?.focus?.()
+    }
   }, [open, onClose])
-  const toggleZoom = (e: ReactMouseEvent<HTMLImageElement>) => {
+  const toggleZoom = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.stopPropagation()
     if (zoom) return setZoom(null)
     const r = e.currentTarget.getBoundingClientRect()
-    setZoom({ x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 })
+    const hasPoint = e.clientX !== 0 || e.clientY !== 0
+    setZoom(hasPoint ? { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 } : { x: 50, y: 50 })
   }
   return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-[rgba(16,13,10,0.82)] p-8 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} role="dialog" aria-modal aria-label={alt || t('image.image')}>
+        <motion.div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-[rgba(16,13,10,0.82)] p-8 backdrop-blur-sm outline-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} role="dialog" aria-modal="true" aria-label={alt || t('image.image')}>
           <IconButton label={t('common.close')} variant="raised" className="absolute right-[calc(1.25rem+var(--safe-right))] top-[calc(1.25rem+var(--safe-top))]" onClick={onClose}>
             <Icon name="close" size={16} />
           </IconButton>
           <motion.div className="relative max-h-[84vh] max-w-[92vw] overflow-hidden rounded-[16px]" initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }} transition={{ type: 'spring', stiffness: 224, damping: 30 }} onClick={(e) => e.stopPropagation()}>
-            <motion.img
-              src={src}
-              alt={alt}
+            <button
+              type="button"
               onClick={toggleZoom}
-              className={cx('block max-h-[84vh] max-w-[92vw] select-none object-contain', zoom ? 'cursor-zoom-out' : 'cursor-zoom-in')}
-              animate={{ scale: zoom ? 2.2 : 1 }}
-              style={{ transformOrigin: zoom ? `${zoom.x}% ${zoom.y}%` : 'center' }}
-              transition={{ type: 'spring', stiffness: 224, damping: 30 }}
-              draggable={false}
-            />
+              aria-pressed={!!zoom}
+              aria-label={t('image.zoom', { alt: alt || t('image.image') })}
+              className="block border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-accent-line"
+            >
+              <motion.img
+                src={src}
+                alt={alt}
+                className={cx('block max-h-[84vh] max-w-[92vw] select-none object-contain', zoom ? 'cursor-zoom-out' : 'cursor-zoom-in')}
+                animate={{ scale: zoom ? 2.2 : 1 }}
+                style={{ transformOrigin: zoom ? `${zoom.x}% ${zoom.y}%` : 'center' }}
+                transition={{ type: 'spring', stiffness: 224, damping: 30 }}
+                draggable={false}
+              />
+            </button>
             {!zoom && <Hotspots spots={spots} open={spot} setOpen={setSpot} ctx={ctx} large />}
           </motion.div>
           {caption && (

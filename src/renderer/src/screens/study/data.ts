@@ -103,8 +103,9 @@ export function loadCourse(id: string, force = false): Promise<void> {
   return p
 }
 
-async function reloadProgress(id: string): Promise<void> {
+async function reloadProgress(id: string, force = false): Promise<void> {
   if (busy(id) || useStudyStore.getState().courses[id]?.demo) return
+  if (!force && Date.now() - (lastFlushedAt.get(id) ?? 0) < 500) return
   try {
     const progress = (await invoke('progress.get', { id })) as StudyProgress
     if (busy(id)) return
@@ -145,6 +146,7 @@ export function useCourseData(id: string): { data: CourseData | undefined; statu
 
 const pending = new Map<string, { ops: SyncOp[]; timer: ReturnType<typeof setTimeout> | null }>()
 const inflight = new Set<string>()
+const lastFlushedAt = new Map<string, number>()
 const busy = (id: string): boolean => pending.has(id) || inflight.has(id)
 
 /**
@@ -200,9 +202,10 @@ export async function flushProgress(packId: string): Promise<void> {
     console.warn('[aula] no se pudo guardar el progreso:', e)
   } finally {
     inflight.delete(packId)
+    lastFlushedAt.set(packId, Date.now())
   }
-  // lo que quedó en disco (con los ids y fechas del proceso principal) sustituye a la copia local
-  if (!busy(packId)) void reloadProgress(packId)
+  // lo que quedó en disco (con los ids y fechas del proceso principal) sustituye a la copia local una sola vez
+  if (!busy(packId)) void reloadProgress(packId, true)
 }
 
 /** Guarda todo lo pendiente al cerrar la ventana. */

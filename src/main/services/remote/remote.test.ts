@@ -493,11 +493,53 @@ describe('lo que recibe el dispositivo', () => {
     expect((await run('es', 'server', offline).invoke('courses.list')).error?.message).toBe('No se pudo conectar con tu servidor de Aula.')
     expect((await run('en', 'windows', offline).invoke('courses.list')).error).toEqual({ message: 'Could not reach Aula on your Windows PC.', code: 'offline' })
     expect((await run('es', 'windows', offline).invoke('courses.list')).error?.message).toBe('No se pudo conectar con Aula en tu PC con Windows.')
+    expect((await run('en', 'linux', offline).invoke('courses.list')).error).toEqual({ message: 'Could not reach Aula on your Linux computer.', code: 'offline' })
+    expect((await run('es', 'linux', offline).invoke('courses.list')).error?.message).toBe('No se pudo conectar con Aula en tu equipo Linux.')
     expect((await run('en', null, offline).invoke('courses.list')).error?.message).toBe('Could not reach Aula on your Mac.')
     expect((await run('es-ES', null, offline).invoke('courses.list')).error?.message).toBe('No se pudo conectar con Aula en tu Mac.')
     expect((await run('en', null, gone).invoke('courses.list')).error).toEqual({ message: 'This device is no longer linked.', code: 'forbidden' })
     expect((await run('es', null, gone).invoke('courses.list')).error?.message).toBe('Este dispositivo ya no está vinculado.')
   })
+  it('un dispositivo puede consultar y cargar/descargar modelos en LM Studio con argumentos acotados, pero nunca cambiar puertos ni descargar archivos sin permiso', () => {
+    expect(remoteVerdict('lmstudio.status')).toBe('allow')
+    expect(remoteCall('lmstudio.load', { model: 'qwen3-8b', preset: 'balanced', contextLength: 16384, select: true })).toEqual({
+      verdict: 'allow',
+      args: { model: 'qwen3-8b', preset: 'balanced', contextLength: 16384, select: true }
+    })
+    expect(remoteCall('lmstudio.load', { model: 'qwen3-8b', extra: 1 }).verdict).toBe('deny')
+    expect(remoteCall('lmstudio.load', { model: '--evil' }).verdict).toBe('deny')
+    expect(remoteCall('lmstudio.unload', { model: 'qwen3-8b' })).toEqual({ verdict: 'allow', args: { model: 'qwen3-8b' } })
+    expect(remoteCall('lmstudio.unload', { all: true })).toEqual({ verdict: 'allow', args: { all: true } })
+    expect(remoteCall('lmstudio.unload', {}).verdict).toBe('deny')
+    for (const m of ['lmstudio.setPort', 'lmstudio.server', 'lmstudio.download', 'lmstudio.downloadStatus', 'lmstudio.search', 'remote.setDevicePermissions']) {
+      expect(remoteVerdict(m), m).toBe('deny')
+      expect(remoteCall(m, {}).verdict, m).toBe('deny')
+    }
+  })
+
+  it('el permiso opcional manageAI abre solo la administración de IA, LM Studio y modelos locales, y mantiene cerrados plataformas, dispositivos y datos', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'aula-manage-ai-')), 'devices.json')
+    const r = new DeviceRegistry(file)
+    const { token, device } = r.completePairing(r.startPairing().code, 'Pixel', 'android')
+    expect(device.manageAI).toBeUndefined()
+    expect(r.setManageAI(device.id, true)).toBe(true)
+    expect(new DeviceRegistry(file).authenticate(token)?.manageAI).toBe(true)
+    expect(r.setManageAI(device.id, false)).toBe(true)
+    expect(new DeviceRegistry(file).authenticate(token)?.manageAI).toBeUndefined()
+
+    for (const m of ['ai.providers', 'ai.configure', 'ai.setKey', 'ai.removeKey', 'ai.test', 'agents.detect', 'local.catalog', 'local.download', 'local.delete', 'lmstudio.setPort', 'lmstudio.server', 'lmstudio.download', 'lmstudio.search']) {
+      expect(remoteCall(m, {}, { manageAI: true }).verdict, m).toBe('allow')
+    }
+    expect(remoteCall('agents.codexLogin', { deviceAuth: true }, { manageAI: true })).toEqual({ verdict: 'allow', args: { deviceAuth: true } })
+    expect(remoteCall('agents.codexLogin', undefined, { manageAI: true }).verdict).toBe('deny')
+    expect(remoteCall('settings.update', { ai: { dailyBudgetUSD: 5 } }, { manageAI: true })).toEqual({ verdict: 'allow', args: { ai: { dailyBudgetUSD: 5 } } })
+    expect(remoteCall('settings.update', { ai: { activeProvider: 'openai' } }, { manageAI: true }).verdict).toBe('deny')
+    expect(remoteCall('settings.update', { data: { memory: false } }, { manageAI: true }).verdict).toBe('deny')
+    for (const m of ['platforms.add', 'platforms.remove', 'remote.startPairing', 'remote.revoke', 'remote.setDevicePermissions', 'data.deleteAll', 'data.exportAll', 'courses.delete', 'memory.clear', 'updates.install']) {
+      expect(remoteCall(m, {}, { manageAI: true }).verdict, m).toBe('deny')
+    }
+  })
+
   it('la página para vincular va en el idioma de Aula y con su nonce', () => {
     const es = pairingPage('es', 'N0NCE')
     expect(es).toContain('Vincula este dispositivo')
@@ -510,10 +552,32 @@ describe('lo que recibe el dispositivo', () => {
     expect(winEs).not.toContain('aula-server link')
     expect(winEs.match(/nonce="N0NCE"/g)?.length).toBe(2)
     expect(pairingPage('en', 'x', 'windows')).toContain('Windows PC')
+    // Linux de escritorio: pide el código en el equipo Linux (no en el Mac ni en aula-server)
+    const linuxEs = pairingPage('es', 'N0NCE', 'linux')
+    expect(linuxEs).toContain('equipo Linux')
+    expect(linuxEs).not.toContain('En tu Mac')
+    expect(linuxEs).not.toContain('aula-server link')
+    expect(pairingPage('en', 'x', 'linux')).toContain('Linux computer')
     // como servidor no hay Mac: el código sale del servidor (o de un propietario)
     expect(pairingPage('es', 'x', 'server')).toContain('aula-server link')
     expect(pairingPage('es', 'x', 'server')).not.toContain('En tu Mac')
     expect(pairingPage('en', 'x', 'server')).toContain('your Aula server')
     expect(JSON.parse(REMOTE_MANIFEST)).toMatchObject({ display: 'standalone', start_url: '/' })
+  })
+
+  it('owner no puede invocar app.openExternal y DeviceRegistry recupera desde .bak sin perder dispositivos', () => {
+    expect(ownerVerdict('app.openExternal')).toBe('deny')
+    const dir = mkdtempSync(join(tmpdir(), 'aula-dev-bak-'))
+    const file = join(dir, 'devices.json')
+    const r = new DeviceRegistry(file)
+    const { token } = r.completePairing(r.startPairing().code, 'iPhone', 'iphone')
+    // Segundo guardado crea .bak con el primer dispositivo
+    r.completePairing(r.startPairing().code, 'iPad', 'ipad')
+    // Corromper el archivo principal: debe recuperar desde .bak
+    writeFileSync(file, '{corrupto')
+    const recovered = new DeviceRegistry(file)
+    expect(recovered.authenticate(token)?.name).toBe('iPhone')
+    expect(REMOTE_BRIDGE_JS).toContain("deliver('remote.connection', { online: false })")
+    expect(REMOTE_BRIDGE_JS).toContain("deliver('remote.connection', { online: true })")
   })
 })

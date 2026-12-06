@@ -4,6 +4,18 @@ import { renderPaint, type PaintSpec } from './recipes'
 
 const ready = new Map<string, string>()
 const pending = new Map<string, Promise<string>>()
+const MAX_CACHE = 80
+
+function touchLRU(key: string, url: string): void {
+  ready.delete(key)
+  ready.set(key, url)
+  while (ready.size > MAX_CACHE) {
+    const oldest = ready.entries().next().value
+    if (!oldest) break
+    ready.delete(oldest[0])
+    try { URL.revokeObjectURL(oldest[1]) } catch { /* ya liberada */ }
+  }
+}
 
 /** Clave estable de una pintura (los tamaños ya vienen redondeados por quien la pide). */
 export function paintKey(spec: PaintSpec): string {
@@ -12,19 +24,29 @@ export function paintKey(spec: PaintSpec): string {
 
 /** La pintura ya hecha, si la hay (para no parpadear al volver a una pantalla). */
 export function peekPaint(spec: PaintSpec): string | undefined {
-  return ready.get(paintKey(spec))
+  const key = paintKey(spec)
+  const hit = ready.get(key)
+  if (hit) {
+    ready.delete(key)
+    ready.set(key, hit)
+  }
+  return hit
 }
 
 /** Pinta (o devuelve la ya pintada): una URL `blob:` de la máscara. */
 export function requestPaint(spec: PaintSpec): Promise<string> {
   const key = paintKey(spec)
   const done = ready.get(key)
-  if (done) return Promise.resolve(done)
+  if (done) {
+    ready.delete(key)
+    ready.set(key, done)
+    return Promise.resolve(done)
+  }
   let p = pending.get(key)
   if (!p) {
     p = render(spec).then((blob) => {
       const url = URL.createObjectURL(blob)
-      ready.set(key, url)
+      touchLRU(key, url)
       pending.delete(key)
       return url
     })

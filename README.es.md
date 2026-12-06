@@ -116,7 +116,7 @@ todo) ayuda a que otros estudiantes la encuentren.</sub>
   ábrela: va firmada con un Developer ID de Apple y notarizada.
 - **Linux** x64 y ARM64: la `.AppImage` (dale `chmod +x` y ábrela) o, en x64, el `.deb`
   (`sudo apt install ./Aula-<versión>-linux-amd64.deb`).
-- **Android** 8 o posterior: `Aula-<versión>-android.apk`, una ventana a Aula funcionando en tu Mac o en
+- **Android** 8 o posterior: `Aula-<versión>-android.apk`, una ventana a Aula funcionando en tu Mac, PC con Windows, equipo Linux o en
   [tu propio servidor](docs/SERVER.md) (mira [Dispositivos](docs/DEVICES.md)).
 
 La primera vez, Aula te pregunta tu nombre, te ayuda a [elegir una IA](#elige-una-ia) y te da cursos de ejemplo para

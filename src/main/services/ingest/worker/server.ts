@@ -24,10 +24,10 @@ export class RasterBridge {
   constructor(private readonly post: (m: RasterRequest) => void, private readonly answerMs = RASTER_ANSWER_MS) {}
 
   /** Dibujante para una lectura, o ninguno si el proceso principal no sabe dibujar (las páginas quedan con `needsOCR`). */
-  forCall(call: number, wire: Pick<WireOptions, 'rasterPdf' | 'rasterImage'>): PageRasterizer | undefined {
+  forCall(call: number, wire: Pick<WireOptions, 'rasterPdf' | 'rasterImage'>, signal?: AbortSignal): PageRasterizer | undefined {
     if (!wire.rasterPdf) return undefined
-    const r: PageRasterizer = { renderPdfPage: (pdf, page, maxDimension) => this.pdfPage(call, pdf, page, maxDimension) }
-    if (wire.rasterImage) r.imageToPng = (image, maxDimension) => this.ask({ type: 'raster', id: 0, call, op: 'image', image, maxDimension }).then((m) => m.png)
+    const r: PageRasterizer = { renderPdfPage: (pdf, page, maxDimension) => this.pdfPage(call, pdf, page, maxDimension, signal) }
+    if (wire.rasterImage) r.imageToPng = (image, maxDimension) => this.ask({ type: 'raster', id: 0, call, op: 'image', image, maxDimension }, signal).then((m) => m.png)
     return r
   }
 
@@ -39,12 +39,13 @@ export class RasterBridge {
     resolve(answer)
   }
 
-  private async pdfPage(call: number, pdf: Uint8Array, page: number, maxDimension: number): Promise<Uint8Array | null> {
+  private async pdfPage(call: number, pdf: Uint8Array, page: number, maxDimension: number, signal?: AbortSignal): Promise<Uint8Array | null> {
     const key = this.keyOf(pdf)
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) return null
       const include = !this.sent.has(key)
       if (include) this.sent.add(key)
-      const answer = await this.ask({ type: 'raster', id: 0, call, op: 'pdf', key, pdf: include ? pdf : undefined, page, maxDimension })
+      const answer = await this.ask({ type: 'raster', id: 0, call, op: 'pdf', key, pdf: include ? pdf : undefined, page, maxDimension }, signal)
       // El proceso principal ya no lo tiene en su caché: se vuelve a enviar
       if (answer.missing) { this.sent.delete(key); continue }
       return answer.png
@@ -61,15 +62,25 @@ export class RasterBridge {
     return key
   }
 
-  private ask(request: RasterRequest): Promise<{ png: Uint8Array | null; missing?: boolean }> {
+  private ask(request: RasterRequest, signal?: AbortSignal): Promise<{ png: Uint8Array | null; missing?: boolean }> {
+    if (signal?.aborted) return Promise.resolve({ png: null })
     const id = this.next++
     return new Promise((resolve) => {
+      const done = (answer: { png: Uint8Array | null; missing?: boolean }): void => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        resolve(answer)
+      }
+      const onAbort = (): void => {
+        if (this.waiting.delete(id)) done({ png: null })
+      }
       // sin respuesta a tiempo (el dibujante del proceso principal se colgó), esa página se da por no dibujada (A2-P2-16)
       const timer = setTimeout(() => {
-        if (this.waiting.delete(id)) resolve({ png: null })
+        if (this.waiting.delete(id)) done({ png: null })
       }, this.answerMs)
       timer.unref?.()
-      this.waiting.set(id, (answer) => { clearTimeout(timer); resolve(answer) })
+      signal?.addEventListener('abort', onAbort, { once: true })
+      this.waiting.set(id, done)
       this.post({ ...request, id })
     })
   }
@@ -99,7 +110,7 @@ export function serveIngestWorker(port: Endpoint<unknown, FromWorker>, read: Rea
     const controller = new AbortController()
     calls.set(id, controller)
     const onProgress = wire.progress ? (fraction: number, message: string) => port.post({ type: 'progress', id, fraction, message }) : undefined
-    const options = fromWireOptions(wire, { signal: controller.signal, onProgress, rasterizer: raster.forCall(id, wire) })
+    const options = fromWireOptions(wire, { signal: controller.signal, onProgress, rasterizer: raster.forCall(id, wire, controller.signal) })
     try {
       const result = await read(input, options)
       port.post({ type: 'result', id, result })

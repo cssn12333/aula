@@ -400,7 +400,7 @@ function aromaticTarget(atom: SmilesAtom): number {
  * necesitan un doble enlace). Lanza `notKekulizable` si no existe (c1cccc1, un pirrol sin [nH]).
  */
 function kekulize(atoms: readonly SmilesAtom[], bonds: SmilesBond[]): void {
-  const aromatic = bonds.map((b, i) => i).filter((i) => bonds[i].order === 1.5)
+  const aromatic = bonds.map((_b, i) => i).filter((i) => bonds[i].order === 1.5)
   if (!aromatic.length) return
   const needs = new Set<number>()
   atoms.forEach((atom, i) => {

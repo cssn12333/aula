@@ -124,3 +124,74 @@ func TestGateHandler(t *testing.T) {
 		t.Fatalf("gates %q %q", a, b)
 	}
 }
+
+func TestAssetCachePersistsImmutableAssets(t *testing.T) {
+	dir := t.TempDir()
+	hits := 0
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		switch r.URL.Path {
+		case "/assets/app-abc123.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Write([]byte("fake-gzip-bytes"))
+			} else {
+				w.Write([]byte("console.log('ok')"))
+			}
+		case "/assets/no-cache.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write([]byte("dynamic"))
+		default:
+			w.Header().Set("Content-Type", "text/plain")
+			w.Write([]byte("other"))
+		}
+	})
+
+	h1 := newAssetCache(dir).wrap("aula-mac", upstream)
+	do := func(h http.Handler, method, path, enc string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:1234"+path, nil)
+		if enc != "" {
+			req.Header.Set("Accept-Encoding", enc)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Primera petición gzip: miss → upstream
+	r1 := do(h1, "GET", "/assets/app-abc123.js", "gzip")
+	if r1.Code != 200 || r1.Body.String() != "fake-gzip-bytes" || r1.Header().Get("Content-Encoding") != "gzip" || hits != 1 {
+		t.Fatalf("first gzip: code=%d body=%q ce=%q hits=%d", r1.Code, r1.Body.String(), r1.Header().Get("Content-Encoding"), hits)
+	}
+	// Nuevo wrapper (simula rotación de puerto / reinicio de la app): hit desde disco sin tocar upstream
+	h2 := newAssetCache(dir).wrap("aula-mac", upstream)
+	r2 := do(h2, "GET", "/assets/app-abc123.js", "gzip")
+	if r2.Code != 200 || r2.Body.String() != "fake-gzip-bytes" || r2.Header().Get("Content-Encoding") != "gzip" || hits != 1 {
+		t.Fatalf("cached gzip: code=%d body=%q ce=%q hits=%d", r2.Code, r2.Body.String(), r2.Header().Get("Content-Encoding"), hits)
+	}
+	// HEAD también responde desde disco
+	rHead := do(h2, "HEAD", "/assets/app-abc123.js", "gzip")
+	if rHead.Code != 200 || rHead.Body.Len() != 0 || hits != 1 {
+		t.Fatalf("cached HEAD: code=%d len=%d hits=%d", rHead.Code, rHead.Body.Len(), hits)
+	}
+	// Sin gzip: entrada distinta, va a upstream y luego queda en caché
+	rRaw := do(h2, "GET", "/assets/app-abc123.js", "")
+	if rRaw.Code != 200 || rRaw.Body.String() != "console.log('ok')" || rRaw.Header().Get("Content-Encoding") != "" || hits != 2 {
+		t.Fatalf("raw: code=%d body=%q hits=%d", rRaw.Code, rRaw.Body.String(), hits)
+	}
+	rRaw2 := do(h2, "GET", "/assets/app-abc123.js", "")
+	if rRaw2.Code != 200 || rRaw2.Body.String() != "console.log('ok')" || hits != 2 {
+		t.Fatalf("raw cached: code=%d hits=%d", rRaw2.Code, hits)
+	}
+	// Sin immutable y rutas fuera de /assets/ nunca se guardan
+	do(h2, "GET", "/assets/no-cache.js", "")
+	do(h2, "GET", "/assets/no-cache.js", "")
+	do(h2, "GET", "/rpc", "")
+	do(h2, "GET", "/assets/../secret", "")
+	if hits != 6 {
+		t.Fatalf("non-cacheable requests were cached: hits=%d, want 6", hits)
+	}
+}

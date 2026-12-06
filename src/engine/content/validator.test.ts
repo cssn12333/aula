@@ -180,3 +180,34 @@ describe('LaTeX (KaTeX, el mismo que dibuja la interfaz)', () => {
     for (const t of unsupported) expect(texProblems(t, 't').some((i) => i.severity === 'error'), t).toBe(true)
   })
 })
+
+describe('PlotBlock regions validation', () => {
+  it('valida r.lower aunque r.upper sea inf/top y acepta bottom/-inf en r.lower', () => {
+    const v = ContentValidator.withMath()
+    const okBlock = {
+      type: 'plot' as const,
+      id: 'p1',
+      title: 'Área',
+      xDomain: [0, 5] as [number, number],
+      yDomain: [0, 5] as [number, number],
+      xPi: false,
+      grid: true,
+      axes: true,
+      equalAspect: false,
+      curves: [],
+      parametric: [],
+      polar: [],
+      points: [],
+      lines: [],
+      regions: [
+        { upper: 'x^2', lower: 'bottom', from: '0', to: '5', color: 'accent' as const, opacity: 0.2 },
+        { upper: 'inf', lower: '-inf', from: '0', to: '5', color: 'accent' as const, opacity: 0.2 }
+      ],
+      labels: [],
+      params: []
+    }
+    expect(v.checkBlock(okBlock, 'plot').filter((i) => i.severity === 'error')).toEqual([])
+    const badBlock = { ...okBlock, regions: [{ upper: 'inf', lower: '1 +', from: '0', to: '5', color: 'accent' as const, opacity: 0.2 }] }
+    expect(v.checkBlock(badBlock, 'plot').some((i) => i.severity === 'error')).toBe(true)
+  })
+})

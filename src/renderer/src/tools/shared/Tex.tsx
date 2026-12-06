@@ -1,6 +1,7 @@
 // Fórmula con KaTeX (y \ce de química). Se renderiza a HTML una vez por texto; si el LaTeX no es válido se ve tal cual.
 import { memo, useMemo } from 'react'
 import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import 'katex/contrib/mhchem'
 import { AULA_KATEX_MACROS } from '@engine/content/tex'
 import { cx } from '@renderer/design'

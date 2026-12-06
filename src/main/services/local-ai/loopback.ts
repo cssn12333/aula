@@ -88,6 +88,11 @@ export class LoopbackHTTP {
 
   private send(path: string, opts: LoopbackRequestOptions): Promise<IncomingMessage> {
     const target = this.resolve(path)
+    if (opts.signal?.aborted) {
+      const err = new Error('Cancelado')
+      err.name = 'AbortError'
+      return Promise.reject(err)
+    }
     const body = opts.body === undefined ? undefined : JSON.stringify(opts.body)
     return new Promise((resolve, reject) => {
       const req = httpRequest(
@@ -114,7 +119,6 @@ export class LoopbackHTTP {
         err.name = 'AbortError'
         req.destroy(err)
       }
-      if (opts.signal?.aborted) onAbort()
       opts.signal?.addEventListener('abort', onAbort, { once: true })
       req.on('close', () => opts.signal?.removeEventListener('abort', onAbort))
       req.on('error', (err) => {
@@ -130,16 +134,40 @@ export class LoopbackHTTP {
     const res = await this.send(path, opts)
     const parts: Buffer[] = []
     let size = 0
+    const idleMs = opts.timeoutMs ?? this.timeoutMs
     await new Promise<void>((resolve, reject) => {
       // el primer desenlace manda (cortar una respuesta demasiado grande también dispara «aborted»)
       let settled = false
-      const fail = (err: LoopbackError): void => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const clear = (): void => {
+        if (timer) { clearTimeout(timer); timer = undefined }
+        opts.signal?.removeEventListener('abort', onAbort)
+      }
+      const fail = (err: Error): void => {
         if (settled) return
         settled = true
+        clear()
         reject(err)
       }
+      const arm = (): void => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          fail(new LoopbackError('unreachable'))
+          res.destroy()
+        }, idleMs)
+      }
+      const onAbort = (): void => {
+        const err = new Error('Cancelado')
+        err.name = 'AbortError'
+        fail(err)
+        res.destroy()
+      }
+      if (opts.signal?.aborted) { onAbort(); return }
+      opts.signal?.addEventListener('abort', onAbort, { once: true })
+      arm()
       res.on('data', (chunk: Buffer) => {
         if (settled) return
+        arm()
         size += chunk.length
         if (size > this.maxBody) {
           fail(new LoopbackError('badResponse'))
@@ -151,9 +179,10 @@ export class LoopbackHTTP {
       res.on('end', () => {
         if (settled) return
         settled = true
+        clear()
         resolve()
       })
-      res.on('error', () => fail(new LoopbackError('unreachable')))
+      res.on('error', (err) => fail(err?.name === 'AbortError' ? err : new LoopbackError('unreachable')))
       res.on('aborted', () => fail(new LoopbackError('unreachable')))
     })
     const data = Buffer.concat(parts)
@@ -174,7 +203,8 @@ export class LoopbackHTTP {
 
   /** Respuesta por líneas JSON (NDJSON, p. ej. `/api/pull` de Ollama); se puede cancelar con `signal`. */
   async lines(path: string, opts: LoopbackRequestOptions & { idleTimeoutMs?: number }, onLine: (value: unknown) => void): Promise<void> {
-    const res = await this.send(path, { method: 'POST', ...opts, timeoutMs: opts.idleTimeoutMs ?? 120_000 })
+    const idleMs = opts.idleTimeoutMs ?? 120_000
+    const res = await this.send(path, { method: 'POST', ...opts, timeoutMs: idleMs })
     const status = res.statusCode ?? 0
     if (status < 200 || status >= 300) {
       const parts: Buffer[] = []
@@ -184,21 +214,58 @@ export class LoopbackHTTP {
       }
       throw new LoopbackError('status', status, Buffer.concat(parts).toString('utf8'))
     }
+    const maxLine = 1 << 20
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const arm = (): void => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => res.destroy(new LoopbackError('unreachable')), idleMs)
+    }
+    const onAbort = (): void => {
+      const err = new Error('Cancelado')
+      err.name = 'AbortError'
+      res.destroy(err)
+    }
+    if (opts.signal?.aborted) onAbort()
+    opts.signal?.addEventListener('abort', onAbort, { once: true })
+    const emitLine = (raw: string): void => {
+      const line = raw.trim()
+      if (!line || line.length > maxLine) return
+      try {
+        onLine(JSON.parse(line))
+      } catch (err) {
+        if (err instanceof SyntaxError) return
+        throw err
+      }
+    }
     let pending = ''
-    for await (const chunk of res) {
-      pending += (chunk as Buffer).toString('utf8')
-      let nl: number
-      while ((nl = pending.indexOf('\n')) >= 0) {
-        const line = pending.slice(0, nl).trim()
-        pending = pending.slice(nl + 1)
-        if (!line || line.length > 1 << 20) continue
-        try {
-          onLine(JSON.parse(line))
-        } catch (err) {
-          if (err instanceof SyntaxError) continue
-          throw err
+    let dropLine = false
+    arm()
+    try {
+      for await (const chunk of res) {
+        arm()
+        const text = (chunk as Buffer).toString('utf8')
+        if (dropLine) {
+          const nl = text.indexOf('\n')
+          if (nl < 0) continue
+          pending = text.slice(nl + 1)
+          dropLine = false
+        } else {
+          pending += text
+        }
+        let nl: number
+        while ((nl = pending.indexOf('\n')) >= 0) {
+          emitLine(pending.slice(0, nl))
+          pending = pending.slice(nl + 1)
+        }
+        if (pending.length > maxLine) {
+          pending = ''
+          dropLine = true
         }
       }
+      if (!dropLine && pending.trim()) emitLine(pending)
+    } finally {
+      if (timer) clearTimeout(timer)
+      opts.signal?.removeEventListener('abort', onAbort)
     }
   }
 }

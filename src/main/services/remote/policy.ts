@@ -23,6 +23,7 @@ const METHODS_OPEN: ReadonlySet<string> = new Set([
   'create.addFiles', 'create.addText', 'create.addURL', 'create.attachToCourse', 'create.discardDraft', 'create.draft', 'create.removeMaterial', 'create.start',
   'documents.aiCancel', 'documents.aiStart', 'documents.aiStatus', 'documents.annotate', 'documents.annotations', 'documents.cardTargets', 'documents.fileData',
   'documents.find', 'documents.import', 'documents.kinds', 'documents.library', 'documents.open', 'documents.saveCards', 'documents.search', 'documents.setPage', 'documents.unannotate',
+  'lmstudio.status',
   'memory.list', 'memory.status', 'memory.add', 'memory.edit', 'memory.pause',
   'platforms.list', 'platforms.courses', 'platforms.check',
   'settings.get', 'settings.systemLanguages'
@@ -42,7 +43,7 @@ export type RemoteVerdict = 'allow' | 'noop' | 'deny'
  * página normal vuelve a una dirección del propio servidor que el dispositivo no ve.
  */
 const OWNER_DENIED: ReadonlySet<string> = new Set([
-  'app.showItemInFolder', 'app.openLicenses', 'app.focus', 'app.command',
+  'app.showItemInFolder', 'app.openLicenses', 'app.openExternal', 'app.focus', 'app.command',
   'calendar.exportICS', 'calendar.importICS',
   'courses.export', 'courses.import',
   'documents.pick', 'documents.reveal', 'documents.save', 'documents.revealSaved',
@@ -109,16 +110,20 @@ const SETTINGS_OPEN: ReadonlyMap<string, ReadonlyMap<string, Check>> = new Map([
   ])]
 ])
 
+const SETTINGS_AI_BUDGET: ReadonlyMap<string, Check> = new Map<string, Check>([
+  ['dailyBudgetUSD', (v, k) => num(v, k, 0, 10_000)]
+])
+
 /**
  * El cambio de ajustes que pide un dispositivo, ya comprobado; `null` si trae CUALQUIER cosa fuera de la lista (otra sección,
  * otro campo, un tipo o un rango que no vale): un campo malo anula el cambio entero, no se aplica «lo que sí vale».
  */
-export function remoteSettingsPatch(args: unknown): SettingsPatch | null {
+export function remoteSettingsPatch(args: unknown, opts: { allowAIBudget?: boolean } = {}): SettingsPatch | null {
   if (!isObj(args)) return null
   const out: Record<string, Obj> = {}
   try {
     for (const [section, value] of Object.entries(args)) {
-      const fields = SETTINGS_OPEN.get(section)
+      const fields = SETTINGS_OPEN.get(section) ?? (opts.allowAIBudget && section === 'ai' ? SETTINGS_AI_BUDGET : undefined)
       if (!fields || !isObj(value)) return null
       const clean: Obj = {}
       for (const [k, v] of Object.entries(value)) {
@@ -162,22 +167,85 @@ export function remoteAIChoice(args: unknown): { providerId: string; model?: str
   return out
 }
 
+const safeModelId = (v: unknown): v is string =>
+  typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 240 && !v.trim().startsWith('-') && !v.includes('..') && /^[A-Za-z0-9._:/@+ -]+$/.test(v.trim())
+
+/** Cargar un modelo instalado de LM Studio desde un dispositivo (parámetros acotados; nunca toca el puerto ni baja archivos). */
+export function remoteLMStudioLoad(args: unknown): Record<string, unknown> | null {
+  if (!isObj(args) || !safeModelId(args.model)) return null
+  const out: Record<string, unknown> = { model: args.model.trim() }
+  for (const [k, v] of Object.entries(args)) {
+    if (k === 'model') continue
+    if (v === undefined) continue
+    if (k === 'preset' && (v === 'low-memory' || v === 'balanced' || v === 'high-performance')) out.preset = v
+    else if (k === 'contextLength' && typeof v === 'number' && Number.isInteger(v) && v >= 512 && v <= 1_048_576) out.contextLength = v
+    else if (k === 'flashAttention' && typeof v === 'boolean') out.flashAttention = v
+    else if (k === 'offloadKVCacheToGpu' && typeof v === 'boolean') out.offloadKVCacheToGpu = v
+    else if (k === 'evalBatchSize' && typeof v === 'number' && Number.isInteger(v) && v >= 32 && v <= 16_384) out.evalBatchSize = v
+    else if (k === 'numExperts' && typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 256) out.numExperts = v
+    else if (k === 'gpuOffload' && (v === 'auto' || v === 'max' || v === 'off' || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1))) out.gpuOffload = v
+    else if (k === 'select' && typeof v === 'boolean') out.select = v
+    else return null
+  }
+  return out
+}
+
+/** Descargar de memoria un modelo de LM Studio desde un dispositivo (sin borrar archivos ni tocar ajustes). */
+export function remoteLMStudioUnload(args: unknown): Record<string, unknown> | null {
+  if (!isObj(args)) return null
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(args)) {
+    if (v === undefined) continue
+    if (k === 'all' && typeof v === 'boolean') out.all = v
+    else if (k === 'instanceId' && safeModelId(v)) out.instanceId = v.trim()
+    else if (k === 'model' && safeModelId(v)) out.model = v.trim()
+    else return null
+  }
+  return out.all || out.instanceId || out.model ? out : null
+}
+
 /** Métodos que un dispositivo solo puede pedir con argumentos acotados: cada uno devuelve lo que deja pasar, o `null`. */
 const METHODS_NARROWED: ReadonlyMap<string, (args: unknown) => unknown | null> = new Map<string, (args: unknown) => unknown | null>([
   ['settings.update', remoteSettingsPatch],
   ['memory.forget', remoteForget],
-  ['ai.choose', remoteAIChoice]
+  ['ai.choose', remoteAIChoice],
+  ['lmstudio.load', remoteLMStudioLoad],
+  ['lmstudio.unload', remoteLMStudioUnload]
+])
+
+/**
+ * Métodos que el equipo host puede habilitar por dispositivo (`manageAI: true`): administración completa de IA, LM Studio y
+ * modelos locales (las claves se guardan cifradas en el host; nunca abre plataformas, dispositivos, datos ni archivos locales).
+ */
+const AI_ADMIN_METHODS: ReadonlySet<string> = new Set([
+  'ai.providers', 'ai.configure', 'ai.setKey', 'ai.removeKey', 'ai.test', 'ai.costs',
+  'agents.detect', 'agents.codexLoginCancel', 'agents.codexLogout',
+  'local.catalog', 'local.download', 'local.cancel', 'local.delete', 'local.start', 'local.stop',
+  'lmstudio.status', 'lmstudio.load', 'lmstudio.unload', 'lmstudio.setPort', 'lmstudio.server',
+  'lmstudio.download', 'lmstudio.downloadStatus', 'lmstudio.search'
 ])
 
 /** El veredicto de una llamada con sus argumentos: los métodos acotados pasan solo con lo que su comprobación deja pasar. Un
- *  propietario pasa como la ventana (sin acotar), salvo lo de `OWNER_DENIED`. */
-export function remoteCall(method: string, args: unknown, opts: { owner?: boolean } = {}): { verdict: RemoteVerdict; args: unknown } {
+ *  propietario pasa como la ventana (sin acotar), salvo lo de `OWNER_DENIED`. Un dispositivo con `manageAI` puede administrar
+ *  IA, LM Studio y modelos locales (y ChatGPT solo por código), sin abrir el resto del equipo. */
+export function remoteCall(method: string, args: unknown, opts: { owner?: boolean; manageAI?: boolean } = {}): { verdict: RemoteVerdict; args: unknown } {
   if (opts.owner) {
     if (method === 'agents.codexLogin') {
       const clean = ownerCodexLogin(args)
       return clean ? { verdict: 'allow', args: clean } : { verdict: 'deny', args: undefined }
     }
     return { verdict: ownerVerdict(method), args }
+  }
+  if (opts.manageAI) {
+    if (method === 'agents.codexLogin') {
+      const clean = ownerCodexLogin(args)
+      return clean ? { verdict: 'allow', args: clean } : { verdict: 'deny', args: undefined }
+    }
+    if (method === 'settings.update') {
+      const clean = remoteSettingsPatch(args, { allowAIBudget: true })
+      return clean === null ? { verdict: 'deny', args: undefined } : { verdict: 'allow', args: clean }
+    }
+    if (AI_ADMIN_METHODS.has(method)) return { verdict: 'allow', args }
   }
   const narrow = METHODS_NARROWED.get(method)
   if (!narrow) return { verdict: remoteVerdict(method), args }

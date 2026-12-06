@@ -450,7 +450,8 @@ if [ $CHECKS -eq 1 ]; then
   say "Comprobaciones"
   npm run typecheck
   npm test
-  node --test scripts/release-tests/*.test.mjs
+  node --test --test-concurrency=1 scripts/release-tests/*.test.mjs
+  python3 scripts/check-secrets.py --tree
 fi
 
 say "Compilando $VERSION (${ONLY[*]})"

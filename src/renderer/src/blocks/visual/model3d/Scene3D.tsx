@@ -91,7 +91,7 @@ export default function Scene3D(props: Scene3DProps) {
       {/* antes que el lienzo para que exista cuando se pintan las etiquetas; z-[1] la deja por encima */}
       <div ref={labels} className="absolute inset-0 z-[1] overflow-hidden pointer-events-none" />
       <Canvas
-        key={`${props.resetToken}-${print}`}
+        key={String(print)}
         frameloop={frameloop}
         dpr={print ? 2 : [1, 2]}
         camera={{ fov: 38, near: 0.01, far: dist * 40, position: camPos }}
@@ -109,8 +109,8 @@ export default function Scene3D(props: Scene3DProps) {
             {modelUrl && <ExternalModel url={modelUrl} asset={block.asset ?? ''} palette={palette} onError={props.onModelError} />}
           </group>
         </Spinner>
-        <ContactShadows position={[0, -radius * 0.98, 0]} scale={radius * 3.2} far={radius * 2.2} blur={3.2} opacity={palette.dark ? 0.42 : 0.22} resolution={256} color="#3a2814" frames={print ? 1 : Infinity} />
-        {!print && <Controls dist={dist} onStart={props.onUserMove} />}
+        <ContactShadows position={[0, -radius * 0.98, 0]} scale={radius * 3.2} far={radius * 2.2} blur={3.2} opacity={palette.dark ? 0.42 : 0.22} resolution={256} color="#3a2814" frames={1} />
+        {!print && <Controls dist={dist} camPos={camPos} resetToken={props.resetToken} onStart={props.onUserMove} />}
         <ReleaseGL />
       </Canvas>
     </LabelLayer.Provider>
@@ -142,9 +142,20 @@ function Spinner({ on, resetToken, children }: { on: boolean; resetToken: number
 }
 
 /** Girar arrastrando (con inercia); ampliar con Ctrl + rueda o el pellizco (la rueda sola sigue desplazando la página). */
-function Controls({ dist, onStart }: { dist: number; onStart: () => void }) {
+function Controls({ dist, camPos, resetToken, onStart }: { dist: number; camPos: Vec3; resetToken: number; onStart: () => void }) {
   const ref = useRef<OrbitControlsImpl>(null)
   const { camera, gl, invalidate } = useThree()
+  const initialReset = useRef(resetToken)
+  useEffect(() => {
+    if (resetToken === initialReset.current) return
+    initialReset.current = resetToken
+    camera.position.set(camPos[0], camPos[1], camPos[2])
+    if (ref.current) {
+      ref.current.target.set(0, 0, 0)
+      ref.current.update()
+    }
+    invalidate()
+  }, [resetToken, camera, camPos, invalidate])
   useEffect(() => {
     const el = gl.domElement
     const wheel = (e: WheelEvent): void => {
@@ -312,6 +323,8 @@ function SolidView({ s, index, palette, formatNumber }: { s: Solid3D; index: num
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     return g
   }, [poly])
+  useEffect(() => () => { faceGeo?.dispose() }, [faceGeo])
+  useEffect(() => () => { edgeGeo?.dispose() }, [edgeGeo])
   const r = s.r ?? (s.a ?? 2) / 2, h = s.h ?? 3
   const radius = solidRadius(s)
   const material = <meshStandardMaterial color={color} roughness={0.45} metalness={0} transparent={alpha < 1} opacity={alpha} side={THREE.DoubleSide} depthWrite={alpha >= 0.95} wireframe={!poly && s.wireframe} flatShading={!!poly} />

@@ -3,7 +3,6 @@
 // primero lo de estudiar; escribiendo, lo que coincide de verdad, después lo de tus cursos y «Pregúntale a Aula» siempre al
 // final (elegido solo si no hay nada más).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { create } from 'zustand'
 import { Command } from 'cmdk'
 import { AnimatePresence, motion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
@@ -13,50 +12,11 @@ import { api } from '@renderer/lib/api'
 import type { LibraryHit } from '@shared/ipc/search'
 import { openCourseSource } from '@renderer/screens/documents/lib'
 import { navigate } from '../router'
-import { ASK_VALUE, filterCommands, focusSnippet, paletteValues, splitGroups, type PaletteGroup, type ScoredGroup } from './paletteOrder'
+import { ASK_VALUE, filterCommands, focusSnippet, paletteValues, splitGroups, type ScoredGroup } from './paletteOrder'
+import { usePalette, registerCommands, type PaletteCommand } from './paletteStore'
 import { useCourses } from '@renderer/lib/courses'
 
-export interface PaletteCommand {
-  id: string
-  group: PaletteGroup
-  label: string
-  keywords?: string[]
-  icon?: ReactNode
-  hint?: string
-  run: () => void
-}
-
-type Provider = () => PaletteCommand[]
-
-interface PaletteState {
-  isOpen: boolean
-  query: string
-  providers: Map<string, Provider>
-  open: () => void
-  close: () => void
-  setQuery: (q: string) => void
-}
-
-export const usePalette = create<PaletteState>((set) => ({
-  isOpen: false,
-  query: '',
-  providers: new Map(),
-  open: () => set({ isOpen: true, query: '' }),
-  close: () => set({ isOpen: false }),
-  setQuery: (q) => set({ query: q })
-}))
-
-/** Las pantallas y herramientas registran sus comandos aquí (devuelve la función para quitarlos). */
-export function registerCommands(id: string, provider: Provider): () => void {
-  const map = new Map(usePalette.getState().providers)
-  map.set(id, provider)
-  usePalette.setState({ providers: map })
-  return () => {
-    const m = new Map(usePalette.getState().providers)
-    m.delete(id)
-    usePalette.setState({ providers: m })
-  }
-}
+export { usePalette, registerCommands, type PaletteCommand }
 
 /** Espera tras la última tecla antes de buscar en los cursos, y cuántos resultados enseñar. */
 const SEARCH_DEBOUNCE_MS = 160
@@ -115,7 +75,7 @@ function openHit(h: LibraryHit): void {
 }
 
 export function CommandPalette() {
-  const { t } = useTranslation(['common', 'palette'])
+  const { t } = useTranslation(['common', 'palette', 'tools', 'settings'])
   const { isOpen, close, query, setQuery, providers } = usePalette()
   const touch = useTouchOnly()
   const courses = useCourses((s) => s.courses)
@@ -127,26 +87,14 @@ export function CommandPalette() {
   const layer = useRef<HTMLDivElement>(null)
   useTabTrap(layer, isOpen)
 
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        const s = usePalette.getState()
-        if (s.isOpen) s.close()
-        else s.open()
-      }
-    }
-    window.addEventListener('keydown', fn)
-    return () => window.removeEventListener('keydown', fn)
-  }, [])
-
   const commands = useMemo(() => {
+    if (!isOpen) return []
     const list: PaletteCommand[] = []
     for (const p of providers.values()) list.push(...p())
     for (const c of courses)
       list.push({ id: `course:${c.id}`, group: 'courses', label: c.title, hint: c.subject, keywords: [c.subject], icon: <CourseIcon icon={c.icon} hue={c.hue} size={24} title={c.title} radius={7} />, run: () => navigate({ name: 'course', id: c.id }) })
     return list
-  }, [providers, courses])
+  }, [isOpen, providers, courses])
 
   const q = query.trim()
   const { strong, weak } = useMemo(() => splitGroups(filterCommands(commands, query), query), [commands, query])

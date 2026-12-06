@@ -58,10 +58,10 @@ export class DraftStore {
     writeJSONAtomic(join(this.directory(d.id), DRAFT_FILE), d)
   }
 
-  private mutate(id: string, body: (d: DraftFile) => void): DraftFile {
+  private mutate(id: string, body: (d: DraftFile) => boolean | void): DraftFile {
     const d = this.load(id)
-    body(d)
-    this.save(d)
+    const changed = body(d)
+    if (changed !== false) this.save(d)
     return d
   }
 
@@ -147,15 +147,18 @@ export class DraftStore {
 
   /** Cambia la vista de un material (y avisa a la interfaz). */
   private update(draftId: string, id: string, patch: Partial<MaterialView>, meta?: SourceMeta): void {
+    // Si el borrador ya fue descartado, no recreamos su carpeta desde una lectura en vuelo
+    if (!existsSync(join(this.directory(draftId), DRAFT_FILE))) return
     let view: MaterialView | undefined
     try {
       this.mutate(draftId, (d) => {
         const m = d.materials.find((x) => x.view.id === id)
-        if (!m) return
+        if (!m) return false
         m.view = { ...m.view, ...patch }
         if (patch.status && patch.status !== 'processing') { delete m.view.progress; delete m.view.detail }
         if (meta) m.meta = meta
         view = m.view
+        return true
       })
     } catch (err) { log.warn('[drafts] no se pudo guardar el borrador', err) }
     if (view) this.onMaterial(draftId, view)

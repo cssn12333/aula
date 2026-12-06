@@ -4,7 +4,7 @@
 import { IDs } from '@engine/base/ids'
 import type { JSONObject } from '@engine/base/json'
 import {
-  bool, flexNum, flexNums, flexStr, int, isObj, list, nested, num, pickKeys, points, prune, put, str, strings, uniquifyIDs, type Obj
+  bool, flexNum, flexNums, flexStr, int, isObj, list, nested, pickKeys, points, prune, put, str, strings, uniquifyIDs, type Obj
 } from './coding'
 import {
   decodeDrawing, decodeDrawItem, decodeFormulaItem, decodeSourceRef, encodeDrawing, encodeDrawItem, encodeFormulaItem, encodeSourceRef,

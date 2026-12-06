@@ -208,3 +208,17 @@ func TestVerifiedUpstreamCarriesWebSockets(t *testing.T) {
 		t.Fatalf("echo %q %v", buf, err)
 	}
 }
+
+func TestVerifyingTransportKeepAliveBelowNode(t *testing.T) {
+	target, err := parseTarget("127.0.0.1:8787")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newVerifyingTransport(target, testProxyKey, t.Logf)
+	if tr.IdleConnTimeout <= 0 || tr.IdleConnTimeout >= 65*time.Second {
+		t.Errorf("IdleConnTimeout = %v, want < 65s", tr.IdleConnTimeout)
+	}
+	if tr.MaxIdleConnsPerHost < 10 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want >= 10", tr.MaxIdleConnsPerHost)
+	}
+}

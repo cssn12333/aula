@@ -1,7 +1,7 @@
 // Los personajes de Aula, dibujados a mano a partir de su pixel art (./pixel/brush): iconos de asignatura que cobran vida
 // (cada uno con su historia: reposo de vez en cuando, la historia completa al pasar el ratón y una celebración al entrar
 // en el curso), la loseta del curso, el indicador de carga a pincel y la ráfaga de pintura de los logros. Formato de las historias: ./pixel/README.md.
-import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { motion } from 'motion/react'
 import { toneForHue } from './pixel/tones'
 import { resolveIconId } from './pixel/resolve'
@@ -9,7 +9,7 @@ import { iconAnim } from './pixel/characters'
 import { PixelPlayer, type Entrance, type PlayerOptions } from './pixel/player'
 import type { CompiledAnim } from './pixel/anim'
 import { useTheme } from './theme'
-import { useAmbient } from './ambient'
+export { Spinner } from './Spinner'
 
 export type PixelAnimation = 'none' | 'drop' | 'dissolve'
 
@@ -81,43 +81,6 @@ export function CourseIcon({ icon, hue, size = 40, title = '', animation = 'none
     >
       <PixelIcon icon={icon} hue={hue} size={Math.round(size * 0.66)} title={title} animation={animation} celebrate={celebrate} />
     </motion.div>
-  )
-}
-
-/** Gotas de pincel (contorno irregular, con semilla fija): para el indicador de carga. */
-function dabPath(cx: number, cy: number, r: number, seed: number): string {
-  const pts: string[] = []
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2
-    const h = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453
-    const k = 1 + ((h - Math.floor(h)) - 0.5) * 0.28
-    pts.push(`${(cx + Math.cos(a) * r * k).toFixed(2)} ${(cy + Math.sin(a) * r * k * 0.92).toFixed(2)}`)
-  }
-  return `M${pts.join('L')}Z`
-}
-const SPIN_DABS = Array.from({ length: 8 }, (_, i) => {
-  const a = -Math.PI / 2 + (i / 8) * Math.PI * 2
-  return dabPath(12 + Math.cos(a) * 7.6, 12 + Math.sin(a) * 7.6, 2.3 + (i % 2) * 0.25, i + 1)
-})
-
-/** Indicador de carga: ocho toques de pincel en corro que se encienden uno tras otro. */
-export function Spinner({ size = 14, className = '' }: { size?: number; className?: string }) {
-  const [step, setStep] = useState(0)
-  // indica que algo se está haciendo: gira también en reposo, pero no con la ventana sin ver
-  const moving = useAmbient('activity')
-  useEffect(() => {
-    if (!moving) return
-    const id = setInterval(() => setStep((s) => (s + 1) % 8), 110)
-    return () => clearInterval(id)
-  }, [moving])
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-label="…" role="img">
-      {SPIN_DABS.map((d, i) => {
-        const dist = (step - i + 8) % 8
-        const op = dist === 0 ? 1 : dist === 1 ? 0.6 : dist === 2 ? 0.34 : 0.14
-        return <path key={i} d={d} fill="currentColor" opacity={op} />
-      })}
-    </svg>
   )
 }
 

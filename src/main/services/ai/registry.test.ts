@@ -9,7 +9,6 @@ import { msg } from '@shared/ai/types'
 import { setDataRoot } from '../paths'
 import { CostLedger, CostMeter, PriceBook, setCostMeter, defaultSpending } from '../costs'
 import { clearCatalogMemory } from './catalog/cache'
-import type { ChatModel } from './model'
 import { AIError } from './errors'
 import {
   invalidateAvailability, isKindSupported, listAvailableProviders, pickAutomatic, providerEntries, providerEntry, registerProviderFactory,
@@ -119,6 +118,39 @@ describe('disponibilidad y elección automática', () => {
     expect(res.message.content).toEqual([{ type: 'text', text: 'OK' }])
     const sent = mf.requests.find((r) => r.url.endsWith('/chat/completions'))!
     expect((sent.body as { model: string }).model).toBe('gemma4')
+  })
+  it('LM Studio con 0 modelos cargados pero modelos instalados sigue disponible y carga bajo demanda', async () => {
+    let loaded = false
+    const mf = mockFetch((r) => {
+      if (r.url === 'http://localhost:1234/api/v1/models') {
+        return jsonReply({
+          models: [
+            { key: 'qwen3-8b', type: 'llm', loaded_instances: loaded ? [{ id: 'qwen3-8b#1' }] : [] },
+            { key: 'embed-only', type: 'embedding', loaded_instances: [] }
+          ]
+        })
+      }
+      if (r.url === 'http://localhost:1234/api/v1/models/load' && r.method === 'POST') {
+        loaded = true
+        return jsonReply({ instance_id: 'qwen3-8b#1' })
+      }
+      if (r.url === 'http://localhost:1234/v1/chat/completions' && r.method === 'POST') {
+        return sseReply(chatOK)
+      }
+      return { networkError: Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) }
+    })
+    const deps = testDeps(mf.fetch)
+    const states = await listAvailableProviders(settings(), { deps })
+    const lms = states.find((s) => s.id === 'lmstudio')!
+    expect(lms.available).toBe(true)
+    expect(lms.models).toEqual(['qwen3-8b'])
+    expect(lms.loadedModels).toEqual([])
+    expect(pickAutomatic(states)?.id).toBe('lmstudio')
+    // Al responder con un modelo instalado pero descargado, Aula lo carga primero
+    const model = await resolveActiveModel(settings({ activeProvider: 'lmstudio' }), { deps, metered: false })
+    await model.complete({ messages: [msg.user('hola')] })
+    expect(loaded).toBe(true)
+    expect(mf.requests.some((r) => r.url === 'http://localhost:1234/api/v1/models/load')).toBe(true)
   })
   it('las CLIs registradas con su comprobación ganan (y se guarda en caché)', async () => {
     let probes = 0

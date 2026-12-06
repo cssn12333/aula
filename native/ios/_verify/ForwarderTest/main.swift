@@ -391,5 +391,55 @@ refuseFwd.stop()
 tightFwd.stop()
 hbFwd.stop()
 
+// 8. immutable /assets/* disk cache survives port rotation without dialing again
+let cacheDir = FileManager.default.temporaryDirectory.appendingPathComponent("aula-fwd-cache-\(UUID().uuidString)", isDirectory: true)
+defer { try? FileManager.default.removeItem(at: cacheDir) }
+let diskCache = AssetDiskCache(directory: cacheDir)!
+let assetDials = OSAllocatedUnfairLock(initialState: 0)
+let assetBody = "console.log('cached-aula-bundle');\n"
+let assetDialer: StreamDialer = { _, _ in
+    assetDials.withLock { $0 += 1 }
+    var fds: [Int32] = [0, 0]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { throw POSIXError(.EIO) }
+    let peer = fds[1]
+    Thread.detachNewThread {
+        var reqBuf = [UInt8](repeating: 0, count: 4096)
+        _ = read(peer, &reqBuf, reqBuf.count)
+        let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nCache-Control: public, max-age=31536000, immutable\r\nContent-Length: \(assetBody.utf8.count)\r\nConnection: close\r\n\r\n\(assetBody)"
+        let bytes = Array(resp.utf8)
+        _ = write(peer, bytes, bytes.count)
+        shutdown(peer, SHUT_WR)
+        close(peer)
+    }
+    return fds[0]
+}
+let cacheFwd = LoopbackForwarder(remoteHost: "aula-mac", remotePort: 80, dial: assetDialer, cache: diskCache)
+let cep1 = try await cacheFwd.endpoint()
+func assetReq(_ sec: String) -> Data {
+    Data("GET /assets/index-test123.js HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: aula_gate=\(sec)\r\n\r\n".utf8)
+}
+let firstAsset = await background { () -> String in
+    let s = connectLoopback(cep1.port)
+    defer { close(s) }
+    let req = assetReq(cep1.secret)
+    _ = req.withUnsafeBytes { write(s, $0.baseAddress!, $0.count) }
+    return String(decoding: readAll(s).0, as: UTF8.self)
+}
+check(firstAsset.contains(assetBody) && assetDials.withLock({ $0 }) == 1, "cache miss dials once and returns immutable asset")
+// Wait briefly for async disk write, then rotate to a brand-new port & secret
+_ = waitUntil(2) { (try? FileManager.default.contentsOfDirectory(atPath: cacheDir.path).count) == 2 }
+cacheFwd.markStale()
+let cep2 = try await cacheFwd.endpoint()
+let secondAsset = await background { () -> String in
+    let s = connectLoopback(cep2.port)
+    defer { close(s) }
+    let req = assetReq(cep2.secret)
+    _ = req.withUnsafeBytes { write(s, $0.baseAddress!, $0.count) }
+    return String(decoding: readAll(s).0, as: UTF8.self)
+}
+check(cep2.port != cep1.port && secondAsset.contains(assetBody) && assetDials.withLock({ $0 }) == 1, "cache hit after port rotation serves asset from disk with zero dials")
+check(cacheFwd.checkHealth(), "checkHealth() reports healthy ready listener")
+cacheFwd.stop()
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
