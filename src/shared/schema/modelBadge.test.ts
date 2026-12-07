@@ -96,6 +96,19 @@ describe('modelBadge & ModelColophon helpers', () => {
     expect(colophon?.cachedTokens).toBe(12467968)
   })
 
+  it('keeps roles and token counts with their own recorded run', () => {
+    const record: GenerationRecord = {
+      id: 'first', date: '2026-11-28T09:00:00Z', provider: 'LM Studio', model: 'alpha',
+      summary: '', promptTokens: 12, completionTokens: 3, status: 'done'
+    }
+    const legacy = { runId: 'second', providerNames: { author: 'Ollama · beta' }, cachedTokens: 500 }
+    const result = resolveCourseColophon([record], legacy)
+    expect(result?.runId).toBe('first')
+    expect(result?.groups[0]?.rawModel).toBe('alpha')
+    expect(result?.cachedTokens).toBeUndefined()
+    expect(resolveCourseColophon([record], { ...legacy, runId: 'first' })?.cachedTokens).toBe(500)
+  })
+
   it('resolves Pack.generation records with roles & telemetry, and falls back for resolvePackModel', () => {
     const gen: GenerationRecord[] = [
       {

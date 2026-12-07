@@ -6,7 +6,7 @@ import type { HomeCourse } from '@shared/ipc/home'
 import { daysUntil, fmtPercent } from '@renderer/lib/format'
 import { navigate } from '@renderer/app/router'
 import { courseBuilding, courseRunIssue, coursePartial } from '../course/failure'
-import { useLatestRunsMap } from '../course/runs'
+import { useLatestRunsMap, withRunModel } from '../course/runs'
 import { showsAsSample } from '@renderer/lib/sample'
 import { ModelBadgePill } from '../course/ModelColophon'
 
@@ -23,7 +23,8 @@ export function CourseCards({ courses, catalog = false }: { courses: HomeCourse[
       )}
       {catalog && courses.length === 0 && <p className="t-body py-6 text-text3">{t('common:nav.noCourses')}</p>}
       <div className={cx('grid gap-4 mt-3 grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3', !catalog && '@6xl:grid-cols-4')}>
-        {courses.map((c, i) => {
+        {courses.map((course, i) => {
+          const c = withRunModel(course, runs[course.id])
           const tone = toneForHue(c.hue)
           const fill = dark ? tone.fillDark : tone.fillLight
           const ink = dark ? tone.inkDark : tone.inkLight

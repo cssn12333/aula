@@ -7,6 +7,7 @@ import { useScreenTitle } from '@renderer/app/title'
 import { useRpc } from '@renderer/lib/useRpc'
 import { showsAsSample } from '@renderer/lib/sample'
 import { CourseCards } from '../home/Courses'
+import { useLatestRunsMap, withRunModel } from '../course/runs'
 import { mockHome } from '../home/mock'
 
 type Filter = 'all' | 'exam' | 'review'
@@ -18,7 +19,8 @@ export default function Courses() {
   useScreenTitle(t('courses'))
   const { data, error } = useRpc('home.summary', undefined, { events: ['courses.changed', 'calendar.changed'] as never })
   const summary = data ?? (error && (import.meta.env.DEV || new URLSearchParams(location.search).has('demo')) ? mockHome() : undefined)
-  const courses = summary?.courses ?? []
+  const runs = useLatestRunsMap()
+  const courses = (summary?.courses ?? []).map((course) => withRunModel(course, runs[course.id]))
   const withExam = courses.filter((c) => !!c.examDate && !showsAsSample(c.id))
   const withReview = courses.filter((c) => c.dueCards > 0 || c.mistakes > 0)
   const modelOptions = Array.from(

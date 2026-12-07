@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'motion/react'
 import { Button, DrawnTile, Icon, IconButton, Menu, PixelIcon, cx, toneForHue, useTheme } from '@renderer/design'
-import { resolveCourseColophon, type ModelColophon } from '@shared/schema/modelBadge'
+import { resolveCourseColophon } from '@shared/schema/modelBadge'
 import type { Pack } from '@shared/schema/pack'
 import { daysUntil, fmtDate, fmtTime } from '@renderer/lib/format'
 import { navigate, type CourseView } from '@renderer/app/router'
@@ -36,26 +36,8 @@ export function CourseHeader({ pack, view }: { pack: Pack; view: CourseView }) {
   const sample = showsAsSample(pack.id)
   const fromPack = sample ? undefined : resolveCourseColophon(pack.generation)
   const fromRun = sample ? undefined : latestRun?.colophon
-  const colophon: ModelColophon | undefined = fromPack
-    ? {
-        ...fromRun,
-        ...fromPack,
-        groups: fromPack.groups.length > 0 ? fromPack.groups : (fromRun?.groups ?? []),
-        models: fromPack.models.length > 0 ? fromPack.models : (fromRun?.models ?? []),
-        runId: fromPack.runId ?? fromRun?.runId,
-        date: fromPack.date ?? fromRun?.date,
-        depth: fromPack.depth ?? fromRun?.depth,
-        durationSec: fromPack.durationSec ?? fromRun?.durationSec,
-        promptTokens: fromPack.promptTokens ?? fromRun?.promptTokens,
-        completionTokens: fromPack.completionTokens ?? fromRun?.completionTokens,
-        cachedTokens: fromPack.cachedTokens ?? fromRun?.cachedTokens,
-        reasoningTokens: fromPack.reasoningTokens ?? fromRun?.reasoningTokens,
-        verified: fromPack.verified ?? fromRun?.verified,
-        fixed: fromPack.fixed ?? fromRun?.fixed,
-        flagged: fromPack.flagged ?? fromRun?.flagged,
-        status: fromPack.status ?? fromRun?.status
-      }
-    : fromRun
+  // Los datos de ejecuciones distintas no se mezclan. El registro del curso sobrevive a la exportación.
+  const colophon = fromPack ?? fromRun
   return (
     // estrecha: una rejilla con sus zonas (el texto y las acciones se deshacen en ella con `contents`); ancha, una fila
     <div className={cx('flex items-center gap-4', view === 'overview' ? NARROW_GRID_CTA : NARROW_GRID)}>

@@ -358,6 +358,8 @@ export function resolveCourseColophon(
   fallbackRun?: ColophonRunFallback,
 ): ModelColophon | undefined {
   const chosen = pickLatestRecord(generation)
+  // Un registro antiguo y la última ejecución pueden ser de modelos distintos.
+  if (chosen && chosen.id !== fallbackRun?.runId) fallbackRun = undefined
   const rolesMap = chosen?.roles && Object.keys(chosen.roles).length > 0
     ? chosen.roles
     : fallbackRun?.providerNames && Object.keys(fallbackRun.providerNames).length > 0

@@ -19,10 +19,6 @@ export interface HomeCourseInput {
   skills: SkillsInput
   /** Aún se está creando: el plan de hoy solo con los temas ya listos (ninguno: sin plan) y sin nota. */
   generating?: boolean
-  generatedBy?: string
-  generatedByDetail?: string
-  generatedModels?: string[]
-  generatedHybrid?: boolean
 }
 
 export interface HomeSettings {
@@ -108,9 +104,7 @@ function digest(input: HomeCourseInput, progress: StudyProgress, now: Date, lang
   const r = LearnBridge.readiness(pack, progress, now, lang)
   const seen = hasAttempts(pack, progress)
   const plan = coursePlan(pack, skills, progress, now, generating, lang)
-  const prov = input.generatedBy
-    ? { label: input.generatedBy, detail: input.generatedByDetail ?? input.generatedBy, models: input.generatedModels, hybrid: input.generatedHybrid }
-    : resolvePackModel(pack.generation)
+  const prov = resolvePackModel(pack.generation)
   return {
     pack, progress, generating,
     dueCards: LearnBridge.dueCardCount(pack, skills, progress, now),

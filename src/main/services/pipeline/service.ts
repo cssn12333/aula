@@ -684,7 +684,7 @@ export function colophonFromRun(s: GenerationRunState, state: RunState, pack?: P
   if (s.finishedAt) fb.finishedAt = s.finishedAt
   return Object.keys(s.providerNames ?? {}).length > 0
     ? resolveCourseColophon(undefined, fb)
-    : resolveCourseColophon(pack?.generation, fb)
+    : resolveCourseColophon(pack?.generation.filter((record) => record.id === s.runID), fb)
 }
 
 /** Lo que averiguó «Reunir materiales», en Markdown para el monitor. */

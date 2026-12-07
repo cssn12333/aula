@@ -1,6 +1,7 @@
 // La última creación de cada curso, compartida por la pantalla del curso, la barra lateral y Hoy (para marcar los cursos cuya
 // creación falló o se detuvo sin ningún tema). Se carga con 'generation.runs' y se actualiza con 'generation.update'.
 import { create } from 'zustand'
+import type { HomeCourse } from '@shared/ipc/home'
 import type { RunSummary, RunView } from '@shared/generation/types'
 import { api } from '@renderer/lib/api'
 import type { TopicCounts } from '@engine/study/topics'
@@ -68,4 +69,11 @@ export function useCourseRun(packId: string): RunSummary | undefined {
 /** El problema de creación de un curso (falló, se detuvo, límite o aún en marcha) si no tiene nada que estudiar. */
 export function useCourseRunIssue(packId: string, counts: TopicCounts): CourseRunIssue | undefined {
   return courseRunIssue(useCourseRun(packId), counts)
+}
+
+/** Los cursos antiguos ya tienen su registro en la interfaz. Reutilizarlo evita releer el historial al abrir Hoy. */
+export function withRunModel(course: HomeCourse, run?: RunSummary): HomeCourse {
+  const model = run?.colophon
+  if (course.generatedBy || !model) return course
+  return { ...course, generatedBy: model.label, generatedByDetail: model.detail, generatedModels: model.models, generatedHybrid: model.hybrid }
 }

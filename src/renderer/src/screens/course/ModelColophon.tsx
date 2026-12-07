@@ -92,7 +92,10 @@ export function ModelColophonButton({ colophon, onRequestChanges, className }: M
       e.stopPropagation()
       close(true)
     }
-    const onViewport = () => close(false)
+    const onViewport = (event: Event) => {
+      if (event.target instanceof Node && panelRef.current?.contains(event.target)) return
+      close(false)
+    }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('resize', onViewport)
@@ -108,6 +111,7 @@ export function ModelColophonButton({ colophon, onRequestChanges, className }: M
   useLayoutEffect(() => {
     const el = panelRef.current
     if (!rect || !el) return
+    el.focus({ preventScroll: true })
     const measured = { width: el.offsetWidth, height: el.scrollHeight }
     setPanelSize((prev) => (prev && prev.width === measured.width && prev.height === measured.height ? prev : measured))
   }, [rect, colophon.groups.length])
@@ -153,6 +157,7 @@ export function ModelColophonButton({ colophon, onRequestChanges, className }: M
             <motion.div
               ref={panelRef}
               role="dialog"
+              tabIndex={-1}
               aria-label={t('colophon.title')}
               className="fixed z-[95] material-menu w-[328px] max-w-[calc(100vw-16px)] rounded-[14px] p-3.5 overflow-auto overscroll-contain print:hidden"
               style={{ left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}
